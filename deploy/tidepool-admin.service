@@ -1,0 +1,7 @@
+[Unit]
+Description=Tidepool privileged admin helper (one-shot)
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=@INSTALL_DIR@/scripts/admin-helper.sh

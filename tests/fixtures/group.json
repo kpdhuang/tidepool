@@ -1,0 +1,24 @@
+[
+  {
+    "v": 1,
+    "id": "g_0001",
+    "channel": "mock",
+    "chatType": "group",
+    "chatId": "1000000003",
+    "senderId": "1000000001",
+    "text": "今天好热",
+    "mentions": [],
+    "at": "2026-12-01T00:00:02.000Z"
+  },
+  {
+    "v": 1,
+    "id": "g_0002",
+    "channel": "mock",
+    "chatType": "group",
+    "chatId": "1000000003",
+    "senderId": "111111",
+    "text": "她在吗",
+    "mentions": ["1000000002"],
+    "at": "2026-12-01T00:00:03.000Z"
+  }
+]

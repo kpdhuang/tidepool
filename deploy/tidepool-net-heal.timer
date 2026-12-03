@@ -1,0 +1,10 @@
+[Unit]
+Description=Check QQ bridge and tidepool every 3 minutes
+
+[Timer]
+OnBootSec=120
+OnUnitActiveSec=180
+RandomizedDelaySec=20
+
+[Install]
+WantedBy=timers.target

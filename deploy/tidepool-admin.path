@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch admin request file
+
+[Path]
+PathChanged=@INSTALL_DIR@/data/admin-request.json
+Unit=tidepool-admin.service
+
+[Install]
+WantedBy=paths.target
