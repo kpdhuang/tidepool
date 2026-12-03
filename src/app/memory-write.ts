@@ -8,6 +8,8 @@ export function worthRemembering(text: string): boolean {
   return /[\p{L}\p{N}]/u.test(compact);
 }
 
+export type SenderRole = 'owner' | 'admin' | 'stranger';
+
 export interface MemoryWriteInput {
   message: Message;
   capability: Capability;
@@ -17,6 +19,8 @@ export interface MemoryWriteInput {
   candidates: readonly MemoryRecord[];
   turnId: string;
   nowIso: string;
+  /** 谁说的：主人写 owner，管理员写 admin */
+  role?: SenderRole;
 }
 
 /**
@@ -33,8 +37,9 @@ export function buildMemoryRecord(input: MemoryWriteInput): MemoryRecord | null 
   const text = memoryText.slice(0, 500);
   if (candidates.some((record) => record.text === text)) return null;
 
+  const admin = input.role === 'admin';
   const draft =
-    capability === 'L2'
+    capability === 'L2' && !admin
       ? classifyOwnerText(message.text)
       : { kind: 'episode' as const, weight: isGroup ? 0.4 : 0.55 };
 
@@ -44,7 +49,7 @@ export function buildMemoryRecord(input: MemoryWriteInput): MemoryRecord | null 
     text,
     kind: draft.kind,
     tags: [
-      ...(capability === 'L2' ? ['owner'] : []),
+      ...(capability === 'L2' ? [admin ? 'admin' : 'owner'] : []),
       ...(isGroup ? ['group'] : ['private']),
       `chat:${message.chatId}`,
       'auto',

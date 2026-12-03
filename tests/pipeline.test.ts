@@ -20,6 +20,7 @@ import type { StickerPipeline } from '../src/stickers/pipeline.js';
 import type { LocalAsr } from '../src/adapters/asr/local.js';
 import { assertMessage } from '../src/core/validate.js';
 import { RecentStore } from '../src/app/recent-store.js';
+import { CANNED } from '../src/app/canned.js';
 
 const owner = '1000000001';
 const botId = '1000000002';
@@ -164,7 +165,7 @@ test('上下文会带上高权重记忆', async () => {
     id: 'mem_owner',
     text: '主人叫嘉豪',
     kind: 'fact',
-    tags: ['owner'],
+    tags: ['owner', 'private', 'chat:p_1'],
     weight: 0.95,
     source: 'seed',
     status: 'active',
@@ -657,7 +658,7 @@ test('额度用完会私聊提醒一次，不重复刷屏', async () => {
   assert.equal(transport.sent.length, 1);
   assert.equal(transport.sent[0]?.chatType, 'private');
   assert.equal(transport.sent[0]?.chatId, owner);
-  assert.match(transport.sent[0]?.text ?? '', /额度用完/);
+  assert.ok((CANNED.budget ?? []).includes(transport.sent[0]?.text ?? ''), transport.sent[0]?.text);
 });
 
 test('太短的寒暄不写进记忆，正常的话照写', async () => {

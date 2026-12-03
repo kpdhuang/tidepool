@@ -4,7 +4,10 @@ import type { Message } from '../core/types.js';
 import type { SpeakerService } from '../adapters/speaker/piper.js';
 import type { StickerPipeline } from '../stickers/pipeline.js';
 import type { TransportPort } from '../ports/transport.js';
-import { readDelayMs, splitReply, typingDelayMs } from './humanizer.js';
+import { jitterMs, readDelayMs, segmentGapMs, splitReply, typingDelayMs } from './humanizer.js';
+import { humanizeReply, shortenReply } from './reply-style.js';
+import { withFileLock } from '../core/file-lock.js';
+import type { SendGovernor } from './send-governor.js';
 
 export interface DeliverDeps {
   transport: TransportPort;
@@ -15,6 +18,18 @@ export interface DeliverDeps {
   speaker?: SpeakerService;
   /** 每发出一条就回调一次，让 Agent 记进短期上下文 */
   onSent?: (text: string) => void;
+  /** 发送治理：限速/去重/风控暂停；不传则不限 */
+  governor?: Pick<SendGovernor, 'gate' | 'record'> & Partial<Pick<SendGovernor, 'noteFailure' | 'noteSuccess'>>;
+  /** 第一条之前的“看手机”延迟（毫秒），由调用方按时段/场景算好 */
+  initialDelayMs?: number;
+  /** 对话进行中：分条间隔压到几百毫秒，像一直在线 */
+  fastMode?: boolean;
+  /** 覆盖该会话的最小间隔（主人对话里压到几百毫秒） */
+  gapMs?: [number, number];
+  /** 分句之间的间隔（主人对话：一句一句发，间隔几秒） */
+  segmentGapMs?: [number, number];
+  /** 主人对话：绕过软限速（突发/每小时/去重），但风控暂停仍然生效 */
+  bypassSoftCaps?: boolean;
 }
 
 /**
@@ -26,31 +41,88 @@ export async function deliverReply(
   message: Message,
   replyText: string,
   imageDescription: string,
-): Promise<void> {
+): Promise<boolean> {
   if (deps.speaker !== undefined && message.chatType === 'private' && isOwner(message, deps.identity)) {
     void deps.speaker.speak(replyText);
   }
 
-  const segments = deps.humanize === true ? splitReply(replyText) : [replyText];
+  if (deps.humanize === true && (deps.initialDelayMs ?? 0) > 0) {
+    await sleep(Math.min(deps.initialDelayMs ?? 0, 600_000));
+  }
+  const styled = deps.humanize === true ? shortenReply(humanizeReply(replyText)) : replyText;
+  const segments = deps.humanize === true ? splitReply(styled) : [replyText];
+  let sent = false;
   for (let index = 0; index < segments.length; index += 1) {
     const text = segments[index] ?? '';
     if (text.length === 0) continue;
-    if (deps.humanize === true) {
-      await sleep(index === 0 ? readDelayMs(text) : typingDelayMs(text));
+    const flags = {
+      hasLink: /https?:\/\//u.test(text),
+      // 同一条回复拆出来的后续分段不算「两条独立消息」，不套用 30-120s 会话间隔
+      ...(index > 0 ? { burst: true } : {}),
+    };
+    if (
+      deps.governor !== undefined &&
+      !(await deps.governor.gate(message.chatType, message.chatId, text, flags, {
+        ...(deps.gapMs !== undefined ? { gapMs: deps.gapMs } : {}),
+        ...(deps.bypassSoftCaps === true ? { bypassSoftCaps: true } : {}),
+      }))
+    ) {
+      if (!sent) return false;
+      continue;
     }
-    await deps.transport.send({ chatType: message.chatType, chatId: message.chatId, text });
+    if (deps.humanize === true) {
+      const base = index === 0
+        ? readDelayMs(text)
+        : deps.segmentGapMs !== undefined
+          ? deps.segmentGapMs[0] + Math.random() * (deps.segmentGapMs[1] - deps.segmentGapMs[0])
+          : deps.fastMode === true
+            ? 250 + Math.random() * 500
+            : segmentGapMs();
+      await sleep(jitterMs(base));
+    }
+    let sendError: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await withFileLock('data/send.lock', () => deps.transport.send({ chatType: message.chatType, chatId: message.chatId, text }));
+        sendError = undefined;
+        break;
+      } catch (error) {
+        sendError = error;
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1_200));
+      }
+    }
+    if (sendError !== undefined) {
+      console.error('[deliver] 发送失败:', sendError instanceof Error ? sendError.message : sendError);
+      await deps.governor?.noteFailure?.();
+      return sent;
+    }
+    await deps.governor?.noteSuccess?.();
+    sent = true;
+    await deps.governor?.record(message.chatType, message.chatId, text, flags);
     deps.onSent?.(text);
   }
 
   if (deps.stickers !== undefined && imageDescription.length > 0) {
     const replySticker = await deps.stickers.pickReply(imageDescription);
     if (replySticker !== null && (replySticker.url !== undefined || replySticker.file !== undefined)) {
-      await deps.transport.send({
-        chatType: message.chatType,
-        chatId: message.chatId,
-        text: '',
-        images: [{ url: replySticker.url, file: replySticker.file }],
-      });
+      if (deps.governor !== undefined && !(await deps.governor.gate(message.chatType, message.chatId, '', { hasImage: true, burst: true }))) {
+        return sent;
+      }
+      try {
+        await deps.transport.send({
+          chatType: message.chatType,
+          chatId: message.chatId,
+          text: '',
+          images: [{ url: replySticker.url, file: replySticker.file }],
+        });
+        await deps.governor?.noteSuccess?.();
+      } catch (error) {
+        console.error('[deliver] 表情包发送失败:', error instanceof Error ? error.message : error);
+        await deps.governor?.noteFailure?.();
+        return sent;
+      }
+      await deps.governor?.record(message.chatType, message.chatId, '', { hasImage: true });
     }
   }
+  return sent;
 }

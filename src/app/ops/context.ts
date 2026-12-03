@@ -50,6 +50,8 @@ export interface OpsDeps {
   saveAsset?: (data: Buffer, mime: string) => Promise<boolean>;
   /** 群黑话小词典：!黑话 */
   glossary?: Glossary;
+  /** 意图队列路径（!intents 用） */
+  intentsPath?: string;
   /** 主动性配置（!drive 展示用） */
   initiative?: {
     enabled: boolean;

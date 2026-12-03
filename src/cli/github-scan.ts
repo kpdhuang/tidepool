@@ -6,7 +6,7 @@ import { loadPersonaFromDir } from '../persona/file-source.js';
 import { personaText } from '../autonomy/runtime.js';
 import { ProposalStore } from '../proposals/store.js';
 import { shouldScan } from '../proposals/gate.js';
-import { sendPrivate } from './qq-send.js';
+import { probeQq, sendPrivate } from './qq-send.js';
 
 interface Candidate {
   name: string;
@@ -110,6 +110,11 @@ const prompt = [
   '选 1 个最值得借鉴/集成的，输出严格 JSON：',
   '{"title":"短标题","url":"项目地址","benefit":"一句话优点","pitch":"用这个群友口吻对主人说的 2-3 句短句，先说优点，再说你想怎么做，不要 AI 腔，不要带 !yes"}',
 ].join('\n');
+
+if (!(await probeQq(config.transport))) {
+  console.log('QQ 桥不在线，跳过本次扫描（不花模型钱）');
+  process.exit(0);
+}
 
 const result = await model.complete({
   messages: [

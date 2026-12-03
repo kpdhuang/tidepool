@@ -14,6 +14,12 @@ export interface ContextInput {
   glossary?: readonly { term: string; meaning: string }[];
   /** 当前时间，用于时间感 */
   now?: Date;
+  /** 说话人角色（主人/管理员/陌生人），决定用哪套人格 */
+  senderRole?: 'owner' | 'admin' | 'stranger';
+  /** 联网搜到的资料（拼进提示词，供回答引用） */
+  webResults?: string;
+  /** 现场风格约束（连续问句/短接话） */
+  styleHint?: string;
 }
 
 /** 群里刚发生过的一句话（含她没回应的那些）。 */

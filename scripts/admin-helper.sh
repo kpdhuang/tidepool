@@ -26,6 +26,8 @@ finish() {
 import json,sys,time
 path,rid,ok,out=sys.argv[1:5]
 json.dump({"id":rid,"ok":ok=="1","output":out,"at":time.time()}, open(path,'w'), ensure_ascii=False)
+import os
+os.chmod(path,0o600)
 PY
   rm -f "$REQ"
   exit 0
@@ -60,6 +62,19 @@ case "$ACTION" in
     done < <(wpa_cli -i "$IFACE" list_networks 2>/dev/null | tail -n +2)
     OUT="priorities updated"
     OK=1
+    ;;
+  qq-qr)
+    if ! docker ps --format '{{.Names}}' 2>/dev/null | grep -qx napcat; then
+      OUT="NapCat 没在运行（登录暂停中）；要二维码先 sudo bash scripts/resume-qq.sh"
+      OK=0
+    elif docker cp napcat:/app/napcat/cache/qrcode.png "$ROOT/data/qq-qr.png" >/dev/null 2>&1; then
+      chown me:me "$ROOT/data/qq-qr.png" 2>/dev/null
+      OUT="二维码已刷新"
+      OK=1
+    else
+      OUT="容器里还没有二维码，等 NapCat 启动后再刷"
+      OK=0
+    fi
     ;;
   wifi-info)
     LINK=$(iw dev "$IFACE" link 2>/dev/null | tr '\n' '|')

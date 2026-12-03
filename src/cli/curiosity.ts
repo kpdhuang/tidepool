@@ -9,7 +9,7 @@ import { BilibiliSource } from '../interest/bilibili.js';
 import { loadProfile } from '../interest/profile.js';
 import { pickItem } from '../interest/select.js';
 import { loadState, saveState } from '../interest/state.js';
-import { sendPrivate } from './qq-send.js';
+import { probeQq, sendPrivate } from './qq-send.js';
 
 const args = new Set(process.argv.slice(2));
 const dryRun = args.has('--dry-run');
@@ -98,6 +98,11 @@ const prompt = [
   '不要列清单，不要 AI 腔，不要提算法/token，不要写链接（系统会附）。',
 ].join('\n');
 
+if (!(await probeQq(config.transport))) {
+  console.log('QQ 桥不在线，跳过本次推送（不花模型钱）');
+  process.exit(0);
+}
+
 const result = await model.complete({
   messages: [
     { role: 'system', content: personaText(persona) },
@@ -121,8 +126,8 @@ if (dryRun) {
 
 const code = await sendPrivate(config.transport, owner, message);
 if (code !== 0) {
-  console.error(`qq retcode=${code}`);
-  process.exit(1);
+  console.error(`qq retcode=${code}：QQ 桥不在线，本次跳过（不记入已推送）`);
+  process.exit(0);
 }
 
 state.seen = [...state.seen.filter((id) => id !== item.id), item.id].slice(-200);

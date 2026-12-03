@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile);
 
 export type ExecFn = (file: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
 
-const defaultExec: ExecFn = async (file, args) => {
+export const defaultExec: ExecFn = async (file, args) => {
   const { stdout, stderr } = await execFileAsync(file, args, {
     timeout: 4_000,
     maxBuffer: 2_000_000,
@@ -188,12 +188,18 @@ export async function collectSummary(deps: DashboardDeps = {}): Promise<Dashboar
     await cachedExec(exec, deps, servicesCache)('systemctl', [
       'is-active',
       'tidepool',
-      'dsh-web',
-      'wifi-prefer-hotspot',
+      'dsh-remote',
     ])
   )
     .trim()
     .split('\n');
+
+  // wifi 不再看某个单元是否 active（单元活着 != 能上网），改用 networkd 的在线判定：
+  // 断网时 networkctl 给出 offline / degraded，而不是让 wpa_supplicant 一直 active 骗人。
+  // 面板判据仍是 svc.wifi === 'active'，这里把 online 映射成 active 保持接口不变。
+  const onlineState =
+    (await cachedExec(exec, deps, servicesCache)('networkctl', ['status', '--no-pager']))
+      .match(/^Online state:\s*(\S+)/m)?.[1] ?? 'unknown';
 
   const connections = (await cachedExec(exec, deps, socketsCache)('ss', ['-tnH']))
     .split('\n')
@@ -245,7 +251,7 @@ export async function collectSummary(deps: DashboardDeps = {}): Promise<Dashboar
     services: {
       tidepool: active[0] ?? 'unknown',
       dshWeb: active[1] ?? 'unknown',
-      wifi: active[2] ?? 'unknown',
+      wifi: onlineState === 'online' ? 'active' : onlineState,
       qqConnections: connections,
     },
     vision,

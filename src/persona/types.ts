@@ -1,4 +1,4 @@
-export type PersonaMode = 'companion' | 'assistant';
+export type PersonaMode = 'companion' | 'assistant' | 'visitor';
 
 export interface Persona {
   id: string;
@@ -16,5 +16,6 @@ export const GENERIC_PERSONA: Persona = {
   modes: {
     companion: '用简短、自然的语气聊天，少用书面语。',
     assistant: '先给结论，再给可执行步骤；不确定就说不确定。',
+    visitor: '正常聊天，保持分寸，不透露主人的私事。',
   },
 };

@@ -56,6 +56,8 @@ export class QqFeed {
   private lastRefresh = 0;
   private stopped = false;
   private reconnectTimer: NodeJS.Timeout | undefined;
+  private failures = 0;
+  private wasConnected = false;
 
   private readonly url: string;
   private readonly token: string | undefined;
@@ -106,15 +108,24 @@ export class QqFeed {
 
     this.socket.onopen = () => {
       this.connected = true;
+      this.wasConnected = true;
+      this.failures = 0;
       this.log('[qq] feed connected');
     };
     this.socket.onmessage = (event: MessageEvent) => {
       this.handle(String(event.data));
     };
     this.socket.onclose = () => {
+      const wasUp = this.wasConnected;
       this.connected = false;
-      this.log('[qq] feed closed');
+      this.wasConnected = false;
       this.socket = undefined;
+      this.failures += 1;
+      // NapCat 没起时这里会每 5 秒触发一次；只在「刚断」「第一次」「每 12 次」时出声，
+      // 否则日志会被刷满（之前 2 分钟 24 行）。
+      if (wasUp || this.failures === 1 || this.failures % 12 === 0) {
+        this.log(`[qq] feed closed（第 ${this.failures} 次，${Math.round(this.nextDelay() / 1000)}s 后重连）`);
+      }
       this.scheduleReconnect();
     };
     this.socket.onerror = () => {
@@ -122,10 +133,15 @@ export class QqFeed {
     };
   }
 
+  /** 5s 起，每次失败翻倍，最多 60s —— 别拿 5 秒去砸一个起不来的服务。 */
+  private nextDelay(): number {
+    return Math.min(5_000 * 2 ** Math.max(0, this.failures - 1), 60_000);
+  }
+
   private scheduleReconnect(): void {
     if (this.stopped) return;
     if (this.reconnectTimer !== undefined) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = setTimeout(() => this.connect(), 5_000);
+    this.reconnectTimer = setTimeout(() => this.connect(), this.nextDelay());
   }
 
   private handle(raw: string): void {

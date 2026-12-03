@@ -8,9 +8,16 @@ import { assetPath, sniffImage } from './assets.js';
 import { json, readBody, send } from './http.js';
 import { loadMemoryDoc, saveMemoryDoc, searchMemory, type MemoryRow } from './memory-store.js';
 import { loadDecisions } from './decisions.js';
-import { allowChat, isLocalHost, isLocalOrigin, panelToken } from './security.js';
+import { collectRisk } from './risk.js';
+import { runCommand } from './terminal.js';
+import { defaultExec as execDefault } from './collect.js';
+import { defaultExec } from './collect.js';
+import { isLocalHost, isLocalOrigin } from './security.js';
 import { withFileLock } from '../core/file-lock.js';
 import { handleSettings } from './settings.js';
+import { handleDeviceApi } from './device-api.js';
+import { handleDshApi } from './dsh-api.js';
+import { handleChatApi } from './chat-api.js';
 
 const summaryCache = new Map<string, { at: number; value: Promise<DashboardSummary> }>();
 /** kiosk 每 5 秒拉一次，浏览器也可能同时开着；5 秒内复用同一份结果。 */
@@ -162,6 +169,43 @@ export function createDashboardServer(deps: DashboardDeps = {}): Server {
     if (request.method === 'GET' && url.pathname === '/api/summary') {
       summaryFor(deps, url.searchParams.get('fresh') === '1')
         .then((summary) => json(response, 200, summary))
+        .catch((error: unknown) =>
+          json(response, 500, { error: error instanceof Error ? error.message : String(error) }),
+        );
+      return;
+    }
+
+    if (handleDeviceApi(request, response, url, { root, now: deps.now, fetchImpl: deps.fetchImpl })) return;
+
+    if (request.method === 'POST' && url.pathname === '/api/exec') {
+      const marker = request.headers['x-requested-with'];
+      const origin = request.headers.origin;
+      const sameOrigin = origin === undefined || /^http:\/\/127\.0\.0\.1(:\d+)?$/u.test(String(origin));
+      if (marker !== 'tidepool-terminal' || !sameOrigin) {
+        json(response, 403, { ok: false, error: 'forbidden' });
+        return;
+      }
+      readBody(request, 8 * 1024)
+        .then((raw) => {
+          const body = JSON.parse(raw) as { cmd?: unknown };
+          const cmd = typeof body.cmd === 'string' ? body.cmd.trim() : '';
+          if (cmd.length === 0) {
+            json(response, 400, { ok: false, error: 'empty command' });
+            return;
+          }
+          return runCommand(deps.root ?? process.cwd(), cmd.slice(0, 2000)).then((result) => {
+            json(response, 200, result);
+          });
+        })
+        .catch((error: unknown) => json(response, 400, { ok: false, error: String(error) }));
+      return;
+    }
+
+    if (handleDshApi(request, response, url, deps)) return;
+
+    if (request.method === 'GET' && url.pathname === '/api/risk') {
+      collectRisk({ root: deps.root ?? process.cwd(), exec: deps.exec ?? defaultExec, now: deps.now })
+        .then((payload) => json(response, 200, payload))
         .catch((error: unknown) =>
           json(response, 500, { error: error instanceof Error ? error.message : String(error) }),
         );
@@ -337,55 +381,7 @@ export function createDashboardServer(deps: DashboardDeps = {}): Server {
       return;
     }
 
-    if (request.method === 'POST' && url.pathname === '/api/chat') {
-      readBody(request)
-        .then(async (raw) => {
-          let text = '';
-          try {
-            const body = JSON.parse(raw) as { text?: unknown };
-            text = typeof body.text === 'string' ? body.text.trim() : '';
-          } catch {
-            json(response, 400, { ok: false, error: 'bad json' });
-            return;
-          }
-          if (text.length === 0) {
-            json(response, 400, { ok: false, error: '空消息' });
-            return;
-          }
-          if (text.length > 300) {
-            json(response, 400, { ok: false, error: '消息太长' });
-            return;
-          }
-          if (!allowChat(root)) {
-            json(response, 429, { ok: false, error: '发太快了，缓一下' });
-            return;
-          }
-          const agentUrl = deps.agentUrl ?? process.env.TIDEPOOL_AGENT_URL ?? 'http://127.0.0.1:3111/say';
-          const token = await panelToken(root);
-          deps.qq?.appendLocal?.(text);
-          console.log(`[panel] inject ${text.length} chars`);
-          try {
-            const reply = await fetch(agentUrl, {
-              method: 'POST',
-              headers: {
-                'content-type': 'application/json',
-                ...(token !== undefined ? { 'x-panel-token': token } : {}),
-              },
-              body: JSON.stringify({ text }),
-              signal: AbortSignal.timeout(20_000),
-            });
-            if (!reply.ok) {
-              json(response, 502, { ok: false, error: '她没接住这条消息' });
-              return;
-            }
-            json(response, 200, { ok: true });
-          } catch (error) {
-            json(response, 502, { ok: false, error: '送不到她：' + String(error) });
-          }
-        })
-        .catch((error: unknown) => json(response, 400, { ok: false, error: String(error) }));
-      return;
-    }
+    if (handleChatApi(request, response, url, { root, agentUrl: deps.agentUrl, qq: deps.qq })) return;
 
     if (handleSettings(request, response, url, deps)) return;
 

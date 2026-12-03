@@ -6,6 +6,7 @@ import type { OutgoingMessage } from '../src/core/types.js';
 import type { TransportPort } from '../src/ports/transport.js';
 import type { StickerPipeline } from '../src/stickers/pipeline.js';
 import type { SpeakerService } from '../src/adapters/speaker/piper.js';
+import type { SendFlags } from '../src/app/send-governor.js';
 
 const owner = '1000000001';
 const identity = { ownerIds: [owner] };
@@ -90,4 +91,31 @@ test('有图片描述时补一张表情包', async () => {
   assert.equal(sent.length, 2);
   assert.equal(sent[1]?.text, '');
   assert.ok(sent[1]?.images?.[0]?.url);
+});
+
+test('分段和表情算同一条回复的 burst，不触发会话冷却', async () => {
+  const sent: OutgoingMessage[] = [];
+  const calls: Array<{ text: string; flags: SendFlags }> = [];
+  const stickers = {
+    pickReply: async () => ({ url: 'https://x/a.png' }),
+  } as unknown as StickerPipeline;
+  const governor = {
+    gate: async (_type: 'private' | 'group', _id: string, text: string, flags: SendFlags = {}) => {
+      calls.push({ text, flags });
+      return true;
+    },
+    record: async () => undefined,
+  };
+  await deliverReply(
+    { transport: transport(sent), identity, humanize: true, stickers, governor },
+    message(),
+    '在呢。干嘛呀？',
+    '一只猫',
+  );
+  assert.equal(sent.length, 3);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0]?.flags.burst, undefined);
+  assert.equal(calls[1]?.flags.burst, true);
+  assert.equal(calls[2]?.flags.burst, true);
+  assert.equal(calls[2]?.flags.hasImage, true);
 });

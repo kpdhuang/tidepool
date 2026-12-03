@@ -115,7 +115,7 @@ main{padding:18px 24px 40px;display:grid;grid-template-columns:minmax(0,1fr) 360
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .stat{background:var(--surface);border:1px solid var(--hairline);border-radius:14px;padding:14px 16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
 .stat .k{color:var(--muted);font-size:12px}
-.stat .v{font-size:26px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;line-height:1.2}
+.stat .v{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:26px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;line-height:1.2}
 .stat .s{color:var(--muted);font-size:12px;margin-top:2px;font-variant-numeric:tabular-nums}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start}
 .card{background:var(--surface);border:1px solid var(--hairline);border-radius:14px;padding:14px 16px;min-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
@@ -165,10 +165,15 @@ body.kiosk .brand small{font-size:.5em}
 body.kiosk .meta{font-size:.5em;gap:16px}
 body.kiosk button{font-size:.55em;padding:6px 14px}
 body.kiosk .kiosk-only{display:inline-block}
+/* kiosk 走软件渲染（WEBKIT_DISABLE_DMABUF_RENDERER=1）：drop-shadow 滤镜 + 无限动画
+   会每帧重算阴影，把 WebKitWebProcess 顶到 100% CPU 并把画面冻住。kiosk 下关掉。 */
+body.kiosk .char-img{animation:none;filter:none}
 body.kiosk main{flex:1 1 auto;min-height:0;max-width:none;display:grid;
-  grid-template-columns:minmax(0,1fr) minmax(520px,0.52fr);gap:12px;padding:12px 22px;align-items:stretch}
+  grid-template-columns:minmax(0,1fr) minmax(520px,0.52fr);
+  grid-template-rows:minmax(0,1fr);gap:12px;padding:12px 22px;align-items:stretch}
 body.kiosk .dash{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
-  grid-template-rows:auto minmax(0,1fr) minmax(0,1fr) 46px;gap:10px;min-height:0;overflow:hidden}
+  grid-template-rows:auto minmax(0,1.15fr) minmax(0,1fr);gap:10px;min-height:0;height:100%;overflow:hidden}
+body.kiosk .a-memory #memory,body.kiosk .a-events .list{min-height:0;overflow-y:auto;scrollbar-width:thin;padding-right:4px}
 body.kiosk .companion{max-height:none;min-height:0;height:100%;position:static;border-radius:16px}
 body.kiosk .c-head{padding:12px 16px}
 body.kiosk .char-view{height:100%}
@@ -179,6 +184,7 @@ body.kiosk .c-feed{padding:10px 12px;gap:8px}
 body.kiosk .msg{font-size:.52em;max-width:92%;padding:.28em .6em;border-radius:.45em}
 body.kiosk .c-input{font-size:.45em;padding:.35em .8em;margin:8px 12px 12px}
 body.kiosk .cards{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+body.kiosk .stat .v.long{font-size:calc(var(--fsk-stat)*.5)}
 body.kiosk .grid{display:contents}
 body.kiosk .card{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:14px 18px}
 body.kiosk .card h2{font-size:var(--fsk-h2);margin-bottom:8px}
@@ -188,12 +194,15 @@ body.kiosk .a-events{grid-column:1/3;grid-row:3}
 body.kiosk .a-memory{grid-column:3/4;grid-row:3}
 body.kiosk .a-services{grid-column:4/5;grid-row:3}
 /* 大屏底部一条「决策心跳」：只留气泡，点开细节留给浏览器 */
-body.kiosk .a-timeline{grid-column:1/-1;grid-row:4;padding:0 18px;display:flex;align-items:center;overflow:hidden}
+body.kiosk .a-timeline{display:none}
 body.kiosk .a-timeline h2{display:none}
 body.kiosk .a-timeline .timeline{overflow:hidden;padding:4px 0}
 body.kiosk .a-timeline .timeline-detail{display:none}
 body.kiosk .a-timeline .bubble{font-size:.38em;min-width:3.6em;padding:.18em .42em;line-height:1.25}
-body.kiosk .a-interest,body.kiosk .a-health,body.kiosk .opsrow,body.kiosk footer{display:none}
+body.kiosk .a-interest,body.kiosk .a-health,body.kiosk .a-risk,body.kiosk .opsrow,body.kiosk footer{display:none}
+
+/* 网页终端 */
+.term-out{max-height:48vh;min-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;background:#0a0e13;color:#c9d4e3;padding:10px;border-radius:8px;margin-top:8px}
 
 /* 决策时间轴：一排气泡，点开看当时的判断 */
 .timeline{display:flex;gap:6px;overflow-x:auto;padding:6px 0 2px;scrollbar-width:thin}
@@ -234,5 +243,8 @@ body.kiosk .row{padding:6px 0}
 .settings-body input[type=range]{width:100%;accent-color:#7fd6ff}
 .set-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .hint{color:rgba(255,255,255,.5);font-size:.76em;line-height:1.6}
+.qq-banner{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:75;background:rgba(180,40,40,.92);color:#fff;border:0;border-radius:999px;padding:8px 18px;font:inherit;font-size:14px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.qq-banner[hidden]{display:none}
+.qr-img{width:180px;height:180px;image-rendering:pixelated;border-radius:12px;background:#fff;padding:6px;align-self:center}
 .mini-btn{margin-left:8px;font-size:.6em;padding:2px 8px;border-radius:8px;border:1px solid rgba(127,214,255,.3);background:rgba(127,214,255,.08);color:#9fdcff;cursor:pointer;font-family:inherit}
 `;

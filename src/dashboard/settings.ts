@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { promisify } from 'node:util';
@@ -239,7 +239,7 @@ export function handleSettings(
       .then(async (raw) => {
         const body = JSON.parse(raw) as { action?: unknown; ssid?: unknown };
         const action = typeof body.action === 'string' ? body.action : '';
-        if (!['wifi-status', 'wifi-info', 'wifi-switch', 'wifi-priority', 'restart-tidepool', 'restart-napcat'].includes(action)) {
+        if (!['wifi-status', 'wifi-info', 'wifi-switch', 'wifi-priority', 'restart-tidepool', 'restart-napcat', 'qq-qr'].includes(action)) {
           json(response, 400, { ok: false, output: 'action not allowed' });
           return;
         }
@@ -247,6 +247,41 @@ export function handleSettings(
         json(response, 200, await adminAction(root, action, args));
       })
       .catch((error: unknown) => json(response, 400, { ok: false, output: String(error) }));
+    return true;
+  }
+
+  if (request.method === 'GET' && url.pathname === '/api/qq/status') {
+    void (async () => {
+      let loginNeeded = false;
+      try {
+        // net-heal 每 3 分钟会刷新这个标记；超过 15 分钟说明它已经过期（例如自愈停了），别误报扫码
+        const info = await stat(join(root, 'data', 'qq-login-needed'));
+        loginNeeded = Date.now() - info.mtimeMs < 15 * 60_000;
+      } catch {
+        loginNeeded = false;
+      }
+      let risk = false;
+      try {
+        const info = await stat(join(root, 'data', 'qq-risk-controlled'));
+        risk = Date.now() - info.mtimeMs < 6 * 3600_000;
+      } catch {
+        risk = false;
+      }
+      json(response, 200, { loginNeeded, risk });
+    })();
+    return true;
+  }
+
+  if (request.method === 'GET' && url.pathname === '/api/qq/qr.png') {
+    void (async () => {
+      try {
+        const png = await readFile(join(root, 'data', 'qq-qr.png'));
+        response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+        response.end(png);
+      } catch {
+        json(response, 404, { ok: false });
+      }
+    })();
     return true;
   }
 

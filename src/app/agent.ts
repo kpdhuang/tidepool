@@ -1,7 +1,7 @@
 import { newId } from '../core/ids.js';
-import { isOperator, isOwner, resolveCapability, type PolicyConfig } from '../core/policy.js';
+import { isAdmin, isOperator, isOwner, resolveCapability, type PolicyConfig } from '../core/policy.js';
 import { dayKey } from '../core/time.js';
-import type { Message, Turn } from '../core/types.js';
+import type { Capability, Message, Turn } from '../core/types.js';
 import type { StickerPipeline } from '../stickers/pipeline.js';
 import type { BilibiliReader } from '../adapters/bilibili/reader.js';
 import { assertMessage } from '../core/validate.js';
@@ -17,10 +17,25 @@ import type { TransportPort } from '../ports/transport.js';
 import { CostLedger } from './cost-ledger.js';
 import type { AutonomyResult } from '../autonomy/loop.js';
 import type { OpsHandler, OpsResult } from './ops.js';
+import { readFile, writeFile } from 'node:fs/promises';
+import { pickCanned } from './canned.js';
+import { conversationDelayMs, firstReplyDelayMs } from './humanizer.js';
+import { PATHS, type DataPaths } from './paths.js';
+import type { LateReplies } from './late-replies.js';
+import { collectWebContext } from './web-context.js';
+import { buildStyleHint } from './reply-shape.js';
+import type { WebSearchPort } from '../ports/web-search.js';
+import type { DeferQueue } from './defer-queue.js';
+import type { IntentStore } from './intents.js';
+import { maybeExtractIntent } from './intent-extract.js';
+import { budgetForLength, isComplexText, isMicroOffline, periodAt, type ScheduleConfig } from './schedule.js';
 import { deliverReply } from './deliver.js';
+import type { ReplyOutcomeTracker } from './reply-outcome.js';
+import type { SendGovernor } from './send-governor.js';
 import { enrichMessage } from './enrich.js';
 import { buildMemoryRecord } from './memory-write.js';
-import { visibleMemories } from './memory-visibility.js';
+import { learnFromOwnerTurn } from './memory-learn.js';
+import { visibleForChannel } from './memory-visibility.js';
 import { newTurnId, runDoTask } from './do-task.js';
 import type { AgentEvent, EventStore } from './event-store.js';
 import { DefaultContextBuilder } from './default-context.js';
@@ -28,7 +43,8 @@ import type { RecentStore } from './recent-store.js';
 import { ConversationLog } from './conversation-log.js';
 import type { Glossary } from './glossary.js';
 import type { MemoryRouter } from './memory-router.js';
-import { ChatQueues } from './chat-queues.js';
+import { SerialScheduler } from './serial-scheduler.js';
+import { Threads, cutTailByGap } from './thread.js';
 import type { ModelRegistry } from './model-registry.js';
 import { GENERIC_PERSONA } from '../persona/types.js';
 
@@ -47,8 +63,12 @@ export interface AgentDeps {
   ops?: OpsHandler;
   /** 拟人投递：长回复拆段 + 打字间隔（测试可关） */
   humanize?: boolean;
+  /** 发送治理：限速/去重/风控暂停 */
+  governor?: SendGovernor;
   /** 运行事件日志（JSONL） */
   events?: EventStore;
+  /** 说完之后的接话观测（只记录，不改策略） */
+  outcomes?: ReplyOutcomeTracker;
   /** 识图（OCR / 本地 VLM / 云端） */
   vision?: VisionPort;
   /** 本地语音转写 */
@@ -66,6 +86,20 @@ export interface AgentDeps {
   /** 群聊被叫判断 */
   botId?: string;
   aliases?: readonly string[];
+  /** 时段表；不传就不启用上下班行为 */
+  schedule?: ScheduleConfig;
+  /** 上班时攒下的问题 */
+  deferQueue?: DeferQueue;
+  /** 她自己记的「以后要做的事」 */
+  intents?: IntentStore;
+  /** 运行数据路径（不传用默认） */
+  paths?: DataPaths;
+  /** 漏回补偿队列 */
+  lateReplies?: LateReplies;
+  /** 联网搜索（主人私聊里说「搜一下」时用） */
+  webSearch?: WebSearchPort;
+  /** 开机/重连后先潜水多少分钟（只影响群聊） */
+  wakeQuietMinutes?: number;
   /** 短期对话记录落盘；不传就只放内存 */
   recentStore?: RecentStore;
   glossary?: Glossary;
@@ -107,12 +141,15 @@ export class Agent {
   /** 今天已经提醒过额度用完了 */
   private budgetNotifiedDay: string | undefined;
   /** 每个会话一条队列：同会话保序，不同会话并行（识图慢也不堵别人） */
-  private readonly queues = new ChatQueues(2);
+  private readonly scheduler = new SerialScheduler();
+  private activeGroup: string | undefined;
+  private readonly threads: Threads;
   private unsubscribe: (() => void) | undefined;
   private started = false;
 
   constructor(deps: AgentDeps) {
     this.deps = deps;
+    this.threads = new Threads(deps.paths?.threads ?? PATHS.threads);
     this.policy = deps.policy ?? new PolicyEngine(DEFAULT_POLICY_CONFIG, { clock: deps.clock });
     this.context = deps.context ?? new DefaultContextBuilder({ persona: GENERIC_PERSONA });
     this.log = new ConversationLog({
@@ -128,7 +165,7 @@ export class Agent {
     if (this.started) return;
     this.started = true;
     this.unsubscribe = this.deps.transport.onMessage((message) =>
-      this.queues.run(message.chatId, () => this.handle(message)),
+      this.scheduler.enqueue(message.chatId, this.priorityOf(message), () => this.handle(message)),
     );
     await this.deps.transport.start();
   }
@@ -136,7 +173,7 @@ export class Agent {
   async stop(): Promise<void> {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
-    await this.queues.idle();
+    await this.scheduler.idle();
     await this.log.flush();
     await this.deps.transport.stop();
     this.started = false;
@@ -158,45 +195,52 @@ export class Agent {
       mentions: [],
       at: this.deps.clock.now().toISOString(),
     };
-    await this.queues.run(message.chatId, () => this.handle(message));
+    await this.scheduler.enqueue(message.chatId, 0, () => this.handle(message));
+  }
+
+  /** 私聊 0，当前活跃群 1，其他群 2。 */
+  private priorityOf(message: Message): number {
+    if (message.chatType === 'private') return 0;
+    return message.chatId === this.activeGroup ? 1 : 2;
   }
 
   private async handle(message: Message): Promise<void> {
     assertMessage(message);
-    await this.log.hydrate(message.chatId, message.chatType);
-    // 私聊也要知道群里刚发生的事：把已知群的短期记录读回来
-    if (message.chatType === 'private') {
-      await Promise.all(
-        (this.deps.knownGroups ?? []).map((chatId) => this.log.hydrate(chatId, 'group')),
-      );
+    // 屏蔽而不是处理：白名单外的群、陌生人的私聊，连上下文都不读
+    if (message.chatType === 'group' && !this.policy.isGroupAllowed(message.chatId)) {
+      const decision: RouteDecision = { action: 'ignore', budgetTokens: 0, reason: 'group-not-allowed' };
+      this.pushIgnored({ message, decision });
+      await this.recordEvent({ type: 'ignore', chatId: message.chatId, reason: 'group-not-allowed' });
+      return;
     }
+    if (
+      message.chatType === 'private' &&
+      !isOwner(message, this.deps.identity) &&
+      !isAdmin(message, this.deps.identity)
+    ) {
+      const decision: RouteDecision = { action: 'ignore', budgetTokens: 0, reason: 'stranger-blocked' };
+      this.pushIgnored({ message, decision });
+      await this.recordEvent({ type: 'ignore', chatId: message.chatId, reason: 'stranger-blocked' });
+      return;
+    }
+    await this.log.hydrate(message.chatId, message.chatType);
     if (this.log.isDuplicate(message)) {
       console.log(`[agent] duplicate chat=${message.chatId} id=${message.id}`);
       return;
     }
     this.log.appendIncoming(message);
+    // 先记账再决策：上一条的接话情况到这里就结算，不影响本次判断
+    this.deps.outcomes?.observe(message.chatId, message.text, message.mentions.length);
+    await this.deps.outcomes?.sweep();
     const capability = resolveCapability(message, this.deps.identity);
+    const role: 'owner' | 'admin' | 'stranger' = isOwner(message, this.deps.identity)
+      ? 'owner'
+      : isAdmin(message, this.deps.identity)
+        ? 'admin'
+        : 'stranger';
 
     // 主人私聊的 ! 指令：直接走运维通道，不调用模型
     const commandText = message.text.trimStart().replace(/^！/, '!');
-
-    // 群白名单前置：不在名单的群，主人指令也不执行
-    if (message.chatType === 'group' && !this.policy.isGroupAllowed(message.chatId)) {
-      const decision: RouteDecision = {
-        action: 'ignore',
-        budgetTokens: 0,
-        reason: 'group-not-allowed',
-      };
-      this.pushIgnored({ message, decision });
-      await this.recordEvent({
-        type: 'ignore',
-        chatId: message.chatId,
-        capability,
-        reason: decision.reason,
-        ...this.decisionContext(decision),
-      });
-      return;
-    }
 
     // 群指令只有主人能用；别人发 ! 直接忽略
     if (
@@ -257,6 +301,15 @@ export class Agent {
     }
 
     if (capability === 'L3' && commandText.startsWith('!')) {
+      if (role === 'admin' && /^!(mem|quote|why|drive|intents)\b/u.test(commandText)) {
+        await this.deps.transport.send({
+          chatType: message.chatType,
+          chatId: message.chatId,
+          text: '这个只有主人能看。',
+        });
+        await this.recordEvent({ type: 'ops', chatId: message.chatId, capability, reason: 'ops' });
+        return;
+      }
       const startedAt = this.deps.clock.now().toISOString();
       const result: OpsResult =
         this.deps.ops !== undefined
@@ -285,6 +338,78 @@ export class Agent {
       return;
     }
 
+    // 风控/频繁掉线期间：连模型都不调，直接记一笔沉默
+    if (this.deps.governor !== undefined && (await this.deps.governor.isPaused())) {
+      const pausedDecision: RouteDecision = { action: 'ignore', budgetTokens: 0, reason: 'risk-paused' };
+      this.pushIgnored({ message, decision: pausedDecision });
+      await this.recordEvent({
+        type: 'ignore',
+        chatId: message.chatId,
+        capability,
+        reason: 'risk-paused',
+      });
+      console.log(`[agent] pause chat=${message.chatId} reason=risk-paused`);
+      return;
+    }
+
+    const now0 = this.deps.clock.now();
+    const period = this.deps.schedule !== undefined ? periodAt(now0, this.deps.schedule) : null;
+    if (this.deps.schedule !== undefined && period === null) {
+      await this.recordEvent({ type: 'ignore', chatId: message.chatId, capability, reason: 'offline-hours' });
+      console.log(`[agent] ignore chat=${message.chatId} reason=offline-hours`);
+      return;
+    }
+    const localHour = Number(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: this.deps.schedule?.timezone ?? 'Asia/Shanghai',
+        hour: '2-digit',
+        hour12: false,
+      }).format(now0),
+    );
+    if (
+      message.chatType === 'group' &&
+      localHour < 10 &&
+      (this.deps.wakeQuietMinutes ?? 0) > 0 &&
+      process.uptime() * 1000 < (this.deps.wakeQuietMinutes ?? 0) * 60_000 &&
+      !this.mentionsBot(message)
+    ) {
+      await this.recordEvent({ type: 'ignore', chatId: message.chatId, capability, reason: 'waking' });
+      console.log(`[agent] ignore chat=${message.chatId} reason=waking`);
+      return;
+    }
+    if (
+      period !== null &&
+      message.chatType === 'group' &&
+      isMicroOffline(now0, this.deps.schedule) &&
+      !this.mentionsBot(message)
+    ) {
+      await this.recordEvent({ type: 'ignore', chatId: message.chatId, capability, reason: 'away' });
+      console.log(`[agent] ignore chat=${message.chatId} reason=away`);
+      return;
+    }
+    if (
+      period !== null &&
+      message.chatType === 'group' &&
+      period.defer &&
+      !this.mentionsBot(message)
+    ) {
+      await this.recordEvent({ type: 'ignore', chatId: message.chatId, capability, reason: 'work-hours' });
+      console.log(`[agent] ignore chat=${message.chatId} reason=work-hours`);
+      return;
+    }
+    if (
+      period !== null &&
+      message.chatType === 'private' &&
+      isOwner(message, this.deps.identity) &&
+      period.defer &&
+      this.deps.schedule?.defer.enabled === true &&
+      (role !== 'owner' || this.deps.schedule?.defer.applyToOwner === true) &&
+      isComplexText(message.text)
+    ) {
+      await this.deferQuestion(message, capability);
+      return;
+    }
+
     const decision = this.policy.decide({
       message,
       capability,
@@ -305,6 +430,25 @@ export class Agent {
         await this.notifyBudget();
       }
       return;
+    }
+
+    const called = message.chatType === 'private' || this.mentionsBot(message);
+    if (this.deps.humanize === true) {
+      const skipChance = role === 'owner' ? 0 : message.chatType === 'private' ? 0.04 : called ? 0.05 : 0;
+      if (skipChance > 0 && Math.random() < skipChance) {
+        const skipped: RouteDecision = { action: 'ignore', budgetTokens: 0, reason: 'missed' };
+        this.pushIgnored({ message, decision: skipped });
+        await this.recordEvent({ type: 'ignore', chatId: message.chatId, capability, reason: 'missed' });
+        if (message.chatType === 'private' && this.deps.lateReplies !== undefined) {
+          await this.deps.lateReplies.add(
+            message.chatId,
+            message.text,
+            new Date(this.deps.clock.now().getTime() + 10 * 60_000),
+          );
+        }
+        console.log(`[agent] ignore chat=${message.chatId} reason=missed`);
+        return;
+      }
     }
 
     if (
@@ -364,11 +508,31 @@ export class Agent {
           minWeight: MEMORY_MIN_WEIGHT,
         }));
     // 群里只能看见群来源/已共享的记忆，私聊的原话不外泄
-    const candidates = visibleMemories(rawCandidates, message.chatType);
+    const candidates = visibleForChannel(rawCandidates, message, role);
     const glossaryHits = this.deps.glossary?.lookup(
       [message.text, ...transcript.map((line) => line.text)].join(' '),
     ) ?? [];
-    const model = this.deps.models.resolve(decision.tier ?? 'fast');
+    const tier = period?.tier ?? decision.tier ?? 'fast';
+    // 主人私聊：即使上班档也别压到「极短」，保证聊得下去
+    const length = role === 'owner' && message.chatType === 'private' && period?.length === 'very_short'
+      ? 'short'
+      : period?.length;
+    const historyLines = this.log.linesOf(message.chatId).filter((line) => line.id !== message.id);
+    const recentSelf = historyLines
+      .filter((line) => line.who === undefined)
+      .slice(-2)
+      .map((line) => line.text);
+    const lastUser = historyLines.filter((line) => line.who !== undefined).at(-1)?.text;
+    const styleHint = buildStyleHint({
+      recentSelf,
+      lastUser,
+      hasHistory: historyLines.length >= 3,
+    });
+    const webResults =
+      role === 'owner' && message.chatType === 'private'
+        ? await collectWebContext(message.text, this.deps.webSearch)
+        : undefined;
+    const model = this.deps.models.resolve(tier);
     const result = await model.complete({
       messages: this.context.build({
         message: modelMessage,
@@ -377,32 +541,63 @@ export class Agent {
         transcript,
         glossary: glossaryHits,
         now,
+        senderRole: role,
+        ...(webResults !== undefined ? { webResults } : {}),
+        ...(styleHint !== undefined ? { styleHint } : {}),
       }),
-      budgetTokens: decision.budgetTokens,
+      budgetTokens: length !== undefined ? budgetForLength(length) : decision.budgetTokens,
       capability,
     });
 
-    await deliverReply(
+    const ownerPrivate = role === 'owner' && message.chatType === 'private';
+    const recentLines = this.log.linesOf(message.chatId).filter((line) => line.id !== message.id);
+    const lastExchangeAt = recentLines.reduce((max, line) => Math.max(max, line.at), 0);
+    const engaged = lastExchangeAt > 0 && this.deps.clock.now().getTime() - lastExchangeAt < 120_000;
+
+    const delivered = await deliverReply(
       {
         transport: this.deps.transport,
         identity: this.deps.identity,
         humanize: this.deps.humanize,
         stickers: this.deps.stickers,
         speaker: this.deps.speaker,
+        ...(this.deps.governor !== undefined ? { governor: this.deps.governor } : {}),
+        ...(this.deps.humanize === true
+          ? {
+              initialDelayMs: ownerPrivate
+                ? conversationDelayMs(engaged)
+                : firstReplyDelayMs({ chatType: message.chatType, called }),
+              ...(ownerPrivate ? { bypassSoftCaps: true, segmentGapMs: [2_500, 4_500] as [number, number] } : {}),
+              ...(ownerPrivate && engaged ? { gapMs: [200, 800] as [number, number] } : {}),
+              ...(ownerPrivate && !engaged ? { gapMs: [800, 1_500] as [number, number] } : {}),
+            }
+          : {}),
         onSent: (text: string) => this.log.appendSelf(message, text),
       },
       message,
       result.text,
       imageDescription,
     );
+    if (!delivered) {
+      const reason = this.deps.governor?.skipReason?.() ?? 'send-failed';
+      await this.recordEvent({ type: 'ignore', chatId: message.chatId, capability, reason });
+      console.warn(`[agent] not delivered chat=${message.chatId} reason=${reason}`);
+      return;
+    }
 
+    // 发出去了才开观察窗口；没发出去的那条上面已经按 ignore 记过了
+    this.deps.outcomes?.recordSent(message.chatId, message.chatType, result.text);
+
+    // 谷价实际半价：账本按真实价格记，预算判断才准
+    const multiplier = decision.context?.multiplier ?? 1;
+    const usage = { ...result.usage, costCny: result.usage.costCny * multiplier };
     const turn: Turn = {
       v: 1,
       id: newId('turn'),
       input: message,
       capability,
       output: result.text,
-      usage: result.usage,
+      usage,
       startedAt,
       endedAt: this.deps.clock.now().toISOString(),
     };
@@ -412,15 +607,15 @@ export class Agent {
       type: 'turn',
       chatId: message.chatId,
       capability,
-      tier: decision.tier,
+      tier,
       reason: decision.reason,
-      costCny: result.usage.costCny,
-      promptTokens: result.usage.promptTokens,
-      completionTokens: result.usage.completionTokens,
+      costCny: usage.costCny,
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
       ...this.decisionContext(decision),
     });
     console.log(
-      `[agent] reply chat=${message.chatId} cap=${capability} tier=${decision.tier} reason=${decision.reason} cost=${result.usage.costCny}`,
+      `[agent] reply chat=${message.chatId} cap=${capability} tier=${tier} reason=${decision.reason} cost=${usage.costCny}`,
     );
 
     // 长期记忆写回：只记主人私聊的原话，避免群聊噪声
@@ -437,6 +632,7 @@ export class Agent {
       memoryText,
       imageDescription,
       candidates,
+      role,
       turnId: turn.id,
       nowIso: this.deps.clock.now().toISOString(),
     });
@@ -446,6 +642,11 @@ export class Agent {
       } else {
         await this.deps.storage.append(record);
       }
+    }
+    if (role === 'owner' && message.chatType === 'private') {
+      await learnFromOwnerTurn(this.deps.storage, message, this.deps.clock.now().toISOString()).catch(
+        (error: unknown) => console.error('[memory-learn] 学习失败:', error),
+      );
     }
   }
 
@@ -468,14 +669,60 @@ export class Agent {
     const owner = this.deps.identity.ownerIds[0];
     if (owner === undefined) return;
     try {
-      await this.deps.transport.send({
-        chatType: 'private',
-        chatId: owner,
-        text: '今天的额度用完了，我先安静着。明天再聊。',
-      });
+      const text = await pickCanned('budget', { statePath: this.deps.paths?.cannedState ?? PATHS.cannedState });
+      if (this.deps.governor !== undefined && !(await this.deps.governor.gate('private', owner, text))) {
+        return;
+      }
+      await this.deps.transport.send({ chatType: 'private', chatId: owner, text });
+      await this.deps.governor?.record('private', owner, text);
     } catch (error) {
       console.error('[agent] 预算提醒发送失败:', error);
     }
+  }
+
+  /** 上班时段把复杂问题攒起来，回一句「下班回你」。 */
+  private async deferQuestion(message: Message, capability: Capability): Promise<void> {
+    const queue = this.deps.deferQueue;
+    if (queue === undefined) return;
+    const item = await queue.enqueue({ chatId: message.chatId, text: message.text });
+
+    // 同一波里只说一次「下班回你」，别每条都回
+    const replyStatePath = this.deps.paths?.deferReplyState ?? PATHS.deferReplyState;
+    let lastReplyAt = 0;
+    try {
+      lastReplyAt = Number(JSON.parse(await readFile(replyStatePath, 'utf8')).lastReplyAt ?? 0);
+    } catch {
+      lastReplyAt = 0;
+    }
+    if (this.deps.clock.now().getTime() - lastReplyAt < 30 * 60_000) {
+      console.log(`[agent] defer-quiet chat=${message.chatId} id=${item.id}`);
+      return;
+    }
+
+    const text = await pickCanned('defer', { statePath: this.deps.paths?.cannedState ?? PATHS.cannedState });
+    if (
+      this.deps.governor !== undefined &&
+      !(await this.deps.governor.gate('private', message.chatId, text, {}, { maxWaitMs: 10_000 }))
+    ) {
+      console.log(`[agent] defer-gated chat=${message.chatId}`);
+      return;
+    }
+    await this.deps.transport.send({ chatType: 'private', chatId: message.chatId, text });
+    await this.deps.governor?.record('private', message.chatId, text);
+    this.log.appendSelf(message, text);
+    await writeFile(replyStatePath, JSON.stringify({ lastReplyAt: this.deps.clock.now().getTime() })).catch(() => undefined);
+    await this.recordEvent({
+      type: 'defer',
+      chatId: message.chatId,
+      capability,
+      reason: 'defer-queued',
+    });
+    console.log(`[agent] defer chat=${message.chatId} id=${item.id}`);
+  }
+
+  private mentionsBot(message: Message): boolean {
+    if (this.deps.botId !== undefined && message.mentions.includes(this.deps.botId)) return true;
+    return (this.deps.aliases ?? []).some((alias) => message.text.includes(alias));
   }
 
   private pushTurn(turn: Turn): void {

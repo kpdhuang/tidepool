@@ -15,9 +15,12 @@ export interface ComposeInput {
   personaName?: string;
 }
 
-/** 私聊主人时切工作助手，其余场景保持陪伴模式。 */
-export function modeFor(capability: string, chatType: ChatType): PersonaMode {
-  return chatType === 'private' && (capability === 'L2' || capability === 'L3') ? 'assistant' : 'companion';
+export type SenderRole = 'owner' | 'admin' | 'stranger';
+
+/** 私聊主人切助手、私聊管理员切访客，其余场景保持陪伴模式。 */
+export function modeFor(capability: string, chatType: ChatType, role: SenderRole = 'owner'): PersonaMode {
+  if (chatType !== 'private' || (capability !== 'L2' && capability !== 'L3')) return 'companion';
+  return role === 'admin' ? 'visitor' : 'assistant';
 }
 
 /**

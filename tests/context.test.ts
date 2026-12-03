@@ -7,7 +7,7 @@ const persona: Persona = {
   id: 't',
   name: '这个群友',
   invariants: ['你是这个群友。'],
-  modes: { companion: '群聊', assistant: '私聊' },
+  modes: { companion: '群聊', assistant: '私聊', visitor: '访客' },
 };
 
 function build(now: string): string {

@@ -1,7 +1,7 @@
 import { appendFile, chmod, mkdir, rename, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-export type AgentEventType = 'turn' | 'ignore' | 'ops' | 'proactive';
+export type AgentEventType = 'turn' | 'ignore' | 'ops' | 'proactive' | 'defer';
 
 export interface AgentEvent {
   v: 1;

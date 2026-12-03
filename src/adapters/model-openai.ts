@@ -36,26 +36,47 @@ export class OpenAIModel implements ModelPort {
   async complete(request: ModelRequest): Promise<ModelResult> {
     const fetchImpl = this.options.fetchImpl ?? fetch;
     const base = this.options.baseUrl.replace(/\/+$/, '');
-    const response = await fetchImpl(`${base}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${this.options.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: this.options.model,
-        messages: request.messages,
-        max_tokens: request.budgetTokens,
-        stream: false,
-      }),
-      signal: AbortSignal.timeout(this.options.timeoutMs ?? 60_000),
-    });
-
-    if (!response.ok) {
-      throw new Error(`模型接口返回 HTTP ${response.status}`);
+    const call = async (): Promise<ChatCompletionResponse> => {
+      const response = await fetchImpl(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${this.options.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.options.model,
+          messages: request.messages,
+          max_tokens: request.budgetTokens,
+          temperature: 0.85,
+          frequency_penalty: 0.3,
+          presence_penalty: 0.2,
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(this.options.timeoutMs ?? 60_000),
+      });
+      if (!response.ok) {
+        const error = new Error(`模型接口返回 HTTP ${response.status}`) as Error & { status?: number };
+        error.status = response.status;
+        throw error;
+      }
+      return (await response.json()) as ChatCompletionResponse;
+    };
+    // 网络瞬断/网关 5xx 重试一次；4xx 不重试（重试也没用，还多花钱）
+    let data: ChatCompletionResponse | undefined;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        data = await call();
+        break;
+      } catch (error) {
+        lastError = error;
+        const status = (error as { status?: number }).status;
+        const retryable = status === undefined || [429, 500, 502, 503, 504].includes(status);
+        if (attempt === 1 || !retryable) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      }
     }
-
-    const data = (await response.json()) as ChatCompletionResponse;
+    if (data === undefined) throw lastError instanceof Error ? lastError : new Error('模型调用失败');
     const content = data.choices?.[0]?.message?.content;
     const text = typeof content === 'string' ? content : '';
     const promptTokens = data.usage?.prompt_tokens ?? 0;

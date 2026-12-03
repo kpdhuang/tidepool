@@ -4,6 +4,7 @@ import { DEFAULT_POLICY_CONFIG } from './policy/types.js';
 import type { PolicyEngineConfig } from './policy/types.js';
 import { DEFAULT_STICKER_CONFIG, type StickerConfig } from './stickers/pipeline.js';
 import { DEFAULT_INITIATIVE, type InitiativeConfig } from './app/initiative.js';
+import { DEFAULT_SCHEDULE, type ScheduleConfig } from './app/schedule.js';
 
 /** 运行时配置：所有外部输入都在这里，JSON 可写，环境变量可覆盖。 */
 export interface TidepoolConfig {
@@ -21,6 +22,13 @@ export interface TidepoolConfig {
     model: string;
     apiKey: string;
     pricePerMillion?: { input: number; output: number; cacheHitInput?: number };
+    /** 强档模型（需要动脑的私聊）；不配就和 model 同一个 */
+    strong?: {
+      baseUrl?: string;
+      model: string;
+      apiKey?: string;
+      pricePerMillion?: { input: number; output: number; cacheHitInput?: number };
+    };
   };
   storagePath: string;
   eventsPath: string;
@@ -44,6 +52,8 @@ export interface TidepoolConfig {
   proactive?: { probability: number; minWeight: number };
   /** 主动搭话的闸门：每天几次、间隔、静默阈值、预算占比 */
   initiative: InitiativeConfig;
+  /** 时段表：上班/午休/下班/晚间，决定语气、长度、是否攒问题 */
+  schedule: ScheduleConfig;
   vision: {
     provider: 'ocr' | 'ollama' | 'openai' | 'blip' | 'florence' | 'off';
     model: string;
@@ -80,7 +90,7 @@ export interface TidepoolConfig {
   policy: PolicyEngineConfig;
 }
 
-type RawSections = 'policy' | 'model' | 'transport' | 'vision' | 'paths' | 'asr' | 'bilibridge' | 'net' | 'speaker' | 'context' | 'initiative';
+type RawSections = 'policy' | 'model' | 'transport' | 'vision' | 'paths' | 'asr' | 'bilibridge' | 'net' | 'speaker' | 'context' | 'initiative' | 'schedule';
 
 export type RawConfig = Omit<Partial<TidepoolConfig>, RawSections> & {
   policy?: Partial<PolicyEngineConfig>;
@@ -94,6 +104,7 @@ export type RawConfig = Omit<Partial<TidepoolConfig>, RawSections> & {
   speaker?: Partial<TidepoolConfig['speaker']>;
   context?: Partial<TidepoolConfig['context']>;
   initiative?: Partial<InitiativeConfig>;
+  schedule?: Partial<Omit<ScheduleConfig, 'defer'>> & { defer?: Partial<ScheduleConfig['defer']> };
 };
 
 export interface ConfigIssue {
@@ -178,6 +189,7 @@ export function buildConfig(raw: RawConfig, environment: NodeJS.ProcessEnv = pro
       model: modelName,
       apiKey,
       pricePerMillion: raw.model?.pricePerMillion,
+      ...(raw.model?.strong !== undefined ? { strong: raw.model.strong } : {}),
     },
     storagePath: read('TIDEPOOL_MEMORY_PATH') ?? raw.storagePath ?? dataPath('memory.json'),
     eventsPath: read('TIDEPOOL_EVENTS_PATH') ?? raw.eventsPath ?? dataPath('events.jsonl'),
@@ -202,6 +214,12 @@ export function buildConfig(raw: RawConfig, environment: NodeJS.ProcessEnv = pro
       recentTtlMinutes: raw.context?.recentTtlMinutes ?? 45,
     },
     proactive: raw.proactive ?? { probability: 0.3, minWeight: 0.5 },
+    schedule: {
+      ...DEFAULT_SCHEDULE,
+      ...raw.schedule,
+      defer: { ...DEFAULT_SCHEDULE.defer, ...raw.schedule?.defer },
+      periods: raw.schedule?.periods ?? DEFAULT_SCHEDULE.periods,
+    },
     initiative: {
       ...DEFAULT_INITIATIVE,
       ...raw.initiative,
@@ -337,6 +355,28 @@ export async function loadConfig(path: string): Promise<TidepoolConfig> {
   }
 
   const config = buildConfig(raw);
+
+  // 自优化闭环的覆盖层：config/tuning.json（由 tune 定时任务写，带上下界校验）
+  try {
+    const overlay = JSON.parse(
+      await readFile(path.replace(/[^/]+$/, 'tuning.json'), 'utf8'),
+    ) as { policy?: Partial<{ followUpProbability: number; maxEngagedTurns: number; followUpMs: number }> };
+    const patch = overlay.policy;
+    if (patch !== undefined) {
+      if (typeof patch.followUpProbability === 'number') {
+        config.policy.followUpProbability = Math.min(0.95, Math.max(0.5, patch.followUpProbability));
+      }
+      if (typeof patch.maxEngagedTurns === 'number') {
+        config.policy.maxEngagedTurns = Math.min(14, Math.max(2, Math.round(patch.maxEngagedTurns)));
+      }
+      if (typeof patch.followUpMs === 'number') {
+        config.policy.followUpMs = Math.min(600_000, Math.max(120_000, Math.round(patch.followUpMs)));
+      }
+    }
+  } catch {
+    // 没有覆盖层就用默认值
+  }
+
   const issues = validateConfig(config);
   const errors = issues.filter((issue) => issue.level === 'error');
   for (const issue of issues.filter((item) => item.level === 'warn')) {

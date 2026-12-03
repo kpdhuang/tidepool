@@ -2,17 +2,57 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { createAutonomyRunner, personaText } from '../autonomy/runtime.js';
 import { MAINTENANCE_TOOLS } from '../autonomy/tools.js';
 import { loadConfig } from '../config.js';
+import { loadDotEnv } from '../app/dotenv.js';
 import { scanHealth } from '../health/scan.js';
 import { loadPersonaFromDir } from '../persona/file-source.js';
 import { sendPrivate } from './qq-send.js';
 import { archiveEvents } from '../app/event-archive.js';
+import { DeferQueue } from '../app/defer-queue.js';
+import { IntentStore } from '../app/intents.js';
+import { LateReplies } from '../app/late-replies.js';
+import { chmod, readdir, stat } from 'node:fs/promises';
 
+loadDotEnv();
 const config = await loadConfig(process.env.TIDEPOOL_CONFIG ?? 'config/tidepool.json');
 
 // 第一步之前先瘦身：events.jsonl 只留最近 30 天，旧的按月归档
 const archived = await archiveEvents(config.eventsPath, { keepDays: 30 });
 if (archived.archived > 0 || archived.dropped > 0) {
   console.log(JSON.stringify({ events: archived }));
+}
+
+// 自维护：清过期队列 + 把 data 下的文件权限收回到 600（有些旧文件是 644）
+try {
+  const now = new Date();
+  const deferQueue = new DeferQueue('data/defer.jsonl');
+  const expiredDefer = await deferQueue.expire(now, 720);
+  const intents = new IntentStore('data/intents.jsonl');
+  const expiredIntents = await intents.expire(now);
+  const late = new LateReplies('data/late.jsonl');
+  let expiredLate = 0;
+  for (const item of await late.load()) {
+    if (item.status === 'pending' && Date.parse(item.dueAt) < now.getTime() - 6 * 3_600_000) {
+      await late.mark(item.id, 'expired');
+      expiredLate += 1;
+    }
+  }
+  let fixed = 0;
+  for (const entry of await readdir('data', { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const file = `data/${entry.name}`;
+    const info = await stat(file);
+    if ((info.mode & 0o077) !== 0) {
+      try {
+        await chmod(file, 0o600);
+        fixed += 1;
+      } catch {
+        // root 拥有的文件改不了就跳过，不影响其余维护
+      }
+    }
+  }
+  console.log(JSON.stringify({ expired: { defer: expiredDefer, intents: expiredIntents, late: expiredLate }, chmod: fixed }));
+} catch (error) {
+  console.log(JSON.stringify({ selfMaintain: String(error) }));
 }
 
 // 第一步：零模型巡检。健康就不花 token、不发消息。

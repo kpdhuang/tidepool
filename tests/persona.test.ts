@@ -14,6 +14,7 @@ const persona: Persona = {
   modes: {
     companion: '短句聊天。',
     assistant: '先结论后步骤。',
+    visitor: '访客聊天。',
   },
 };
 
@@ -87,7 +88,7 @@ test('人格里的 {owner} 会替换成配置里的主人 QQ', () => {
       id: 'test',
       name: '这个群友',
       invariants: ['你是这个群友。', '主人是 QQ {owner}。'],
-      modes: { companion: '群里', assistant: '私聊' },
+      modes: { companion: '群里', assistant: '私聊', visitor: '访客' },
     },
     mode: 'companion',
     capability: 'L2',

@@ -38,6 +38,9 @@ export class OneBotTransport implements TransportPort {
   private handlers: MessageHandler[] = [];
   private closed = true;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private openedAt: number | undefined;
+  /** 连续重连次数：指数退避，避免 QQ 掉线时每 3 秒刷一屏日志 */
+  private retries = 0;
 
   constructor(private readonly options: OneBotTransportOptions) {}
 
@@ -57,6 +60,7 @@ export class OneBotTransport implements TransportPort {
     this.socket = socket;
 
     socket.addEventListener('open', () => {
+      this.openedAt = Date.now();
       console.log('[onebot] connected:', this.options.url);
     });
     socket.addEventListener('message', (event) => {
@@ -66,9 +70,16 @@ export class OneBotTransport implements TransportPort {
       console.warn('[onebot] closed:', this.options.url);
       this.socket = undefined;
       if (this.closed) return;
-      const delay = this.options.reconnectDelayMs ?? 3000;
-      if (delay > 0) {
-        this.timer = setTimeout(() => this.connect(), delay);
+      if (this.options.reconnectDelayMs === 0) return;
+      // 连上不到 30 秒又断，说明不是真连上（比如 QQ 没登录），别重置退避
+      if (this.openedAt !== undefined && Date.now() - this.openedAt >= 30_000) this.retries = 0;
+      this.openedAt = undefined;
+      const base = this.options.reconnectDelayMs ?? 3000;
+      const delay = Math.min(base * 2 ** Math.min(this.retries, 4), 60_000);
+      this.retries += 1;
+      this.timer = setTimeout(() => this.connect(), delay);
+      if (this.retries === 1 || this.retries % 10 === 0) {
+        console.warn(`[onebot] 重连第 ${this.retries} 次，${Math.round(delay / 1000)} 秒后重试`);
       }
     });
     socket.addEventListener('error', (event) => {

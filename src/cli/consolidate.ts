@@ -1,5 +1,6 @@
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { JsonStorage } from '../adapters/storage-json.js';
 import { pruneGroupMemories } from '../app/group-prune.js';
 import { AuditLog } from '../autonomy/audit.js';
 import { bootstrap } from '../app/bootstrap.js';
@@ -45,10 +46,11 @@ if (storage.prune !== undefined) {
 }
 
 // 每个群的记忆文件也瘦身，避免 1243 人群把文件撑爆
-const groupRemoved = await pruneGroupMemories(config.paths.groupMemory, {
-  maxRecords: 800,
-  minWeight: 0.1,
-});
+const groupRemoved = await pruneGroupMemories(
+  config.paths.groupMemory,
+  { maxRecords: 800, minWeight: 0.1 },
+  (file) => new JsonStorage(file),
+);
 if (groupRemoved > 0) console.log(`裁剪群记忆 ${groupRemoved} 条`);
 const state = await loadState();
 const episodes = selectEpisodes(existing, state.processed);

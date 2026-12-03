@@ -85,6 +85,7 @@ export class PolicyEngine {
   private readonly random: () => number;
   private readonly casualHistory = new Map<string, number[]>();
   private readonly engagedUntil = new Map<string, number>();
+  private readonly engagedTurns = new Map<string, number>();
 
   constructor(config: PolicyEngineConfig = DEFAULT_POLICY_CONFIG, deps: PolicyEngineDeps = {}) {
     this.config = config;
@@ -170,14 +171,23 @@ export class PolicyEngine {
         if (!ownerCalled) {
           // 刚被主人叫过：窗口内的下一句是接着说，不是「随机主动接话」，别用概率把它丢掉。
           const engaged = (this.engagedUntil.get(message.chatId) ?? 0) > nowMs;
-          if (engaged && this.tryAcquire(message.chatId, now, activity.profile.maxPerHour, 0)) {
-            this.engagedUntil.set(message.chatId, nowMs + this.followUpMs());
-            return {
-              action: 'model',
-              tier: looksLikeQuestion(message.text) ? 'strong' : 'fast',
-              budgetTokens: budgets.fast,
-              reason: 'owner-followup',
-            };
+          if (engaged) {
+            const turns = this.engagedTurns.get(message.chatId) ?? 0;
+            if (turns >= this.maxEngagedTurns()) {
+              this.engagedUntil.delete(message.chatId);
+              this.engagedTurns.delete(message.chatId);
+              return { action: 'ignore', budgetTokens: 0, reason: 'topic-closed' };
+            }
+            if (this.tryAcquire(message.chatId, now, activity.profile.maxPerHour, 0)) {
+              this.engagedTurns.set(message.chatId, turns + 1);
+              this.engagedUntil.set(message.chatId, nowMs + this.followUpMs());
+              return {
+                action: 'model',
+                tier: looksLikeQuestion(message.text) ? 'strong' : 'fast',
+                budgetTokens: budgets.fast,
+                reason: 'owner-followup',
+              };
+            }
           }
           if (activity.level !== 'offpeak') {
             return {
@@ -200,6 +210,7 @@ export class PolicyEngine {
           };
         }
         this.engagedUntil.set(message.chatId, nowMs + this.followUpMs());
+        this.engagedTurns.set(message.chatId, 0);
       }
       if (looksLikeQuestion(message.text)) {
         return { action: 'model', tier: 'strong', budgetTokens: budgets.strong, reason: 'owner-question' };
@@ -216,6 +227,7 @@ export class PolicyEngine {
     if (called) {
       if (exhausted) return { action: 'ignore', budgetTokens: 0, reason: 'budget-exhausted' };
       this.engagedUntil.set(message.chatId, nowMs + this.followUpMs());
+      this.engagedTurns.set(message.chatId, 0);
       return {
         action: 'model',
         tier: activity.profile.tier,
@@ -258,11 +270,15 @@ export class PolicyEngine {
   }
 
   private followUpMs(): number {
-    return this.config.followUpMs ?? 60_000;
+    return this.config.followUpMs ?? 300_000;
+  }
+
+  private maxEngagedTurns(): number {
+    return this.config.maxEngagedTurns ?? 8;
   }
 
   private followUpProbability(): number {
-    return this.config.followUpProbability ?? 0.45;
+    return this.config.followUpProbability ?? 0.85;
   }
 
   /** 被叫后的 60 秒内，允许顺着当前话题接；没有新消息就自然过期。 */
@@ -275,14 +291,26 @@ export class PolicyEngine {
     if (message.chatType !== 'group') return undefined;
     const nowMs = now.getTime();
     const until = this.engagedUntil.get(message.chatId) ?? 0;
-    if (until <= nowMs) return undefined;
+    if (until <= nowMs) {
+      this.engagedUntil.delete(message.chatId);
+      this.engagedTurns.delete(message.chatId);
+      return undefined;
+    }
+    // 窗口内每条新消息都把窗口续上：话题还在继续就别提前退场
     this.engagedUntil.set(message.chatId, nowMs + this.followUpMs());
+    const turns = this.engagedTurns.get(message.chatId) ?? 0;
+    if (turns >= this.maxEngagedTurns()) {
+      this.engagedUntil.delete(message.chatId);
+      this.engagedTurns.delete(message.chatId);
+      return { action: 'ignore', budgetTokens: 0, reason: 'topic-closed' };
+    }
     if (this.random() >= this.followUpProbability()) {
       return { action: 'ignore', budgetTokens: 0, reason: 'topic-follow-miss' };
     }
     if (!this.tryAcquire(message.chatId, now, activity.profile.maxPerHour)) {
       return { action: 'ignore', budgetTokens: 0, reason: 'rate-limited' };
     }
+    this.engagedTurns.set(message.chatId, turns + 1);
     return {
       action: 'model',
       tier: activity.profile.tier,

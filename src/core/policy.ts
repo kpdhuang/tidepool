@@ -2,7 +2,7 @@ import type { Capability, Message } from './types.js';
 
 export interface PolicyConfig {
   ownerIds: readonly string[];
-  /** 能用 ! 指令，但不是主人：不参与人格对话/记忆/语音 */
+  /** 能用 ! 指令；私聊可正常聊天（L2），群里仍只回指令 */
   adminIds?: readonly string[];
 }
 
@@ -28,7 +28,10 @@ export function resolveCapability(message: Message, config: PolicyConfig): Capab
   const trimmed = message.text.trimStart();
   const isCommand = trimmed.startsWith('!') || trimmed.startsWith('！');
   if (isOwner(message, config)) return isCommand ? 'L3' : 'L2';
-  // 管理员只拿指令权限，闲聊仍然不理
-  if (isAdmin(message, config) && isCommand) return 'L3';
+  // 管理员：私聊可以正常聊（L2），群里仍只回指令
+  if (isAdmin(message, config)) {
+    if (isCommand) return 'L3';
+    return message.chatType === 'private' ? 'L2' : 'L0';
+  }
   return 'L0';
 }

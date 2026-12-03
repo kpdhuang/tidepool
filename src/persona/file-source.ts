@@ -9,7 +9,7 @@ interface PersonaManifest {
   modes: Record<PersonaMode, string>;
 }
 
-const MODES: readonly PersonaMode[] = ['companion', 'assistant'];
+const MODES: readonly PersonaMode[] = ['companion', 'assistant', 'visitor'];
 
 /**
  * 从目录加载人格：persona.json 只放元信息，模式正文放独立 markdown。
@@ -22,6 +22,10 @@ export async function loadPersonaFromDir(dir: string): Promise<Persona> {
   for (const mode of MODES) {
     const file = manifest.modes[mode];
     if (typeof file !== 'string' || file.length === 0) {
+      if (mode === 'visitor') {
+        modes.visitor = modes.companion ?? '';
+        continue;
+      }
       throw new Error(`人格清单缺少 ${mode} 对应的文件名`);
     }
     modes[mode] = (await readFile(join(dir, file), 'utf8')).trim();

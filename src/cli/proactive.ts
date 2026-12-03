@@ -9,7 +9,7 @@ import {
 } from '../app/initiative.js';
 import { rankMemories } from '../memory/rank.js';
 import { dayKey } from '../core/time.js';
-import { sendPrivate } from './qq-send.js';
+import { probeQq, sendPrivate } from './qq-send.js';
 
 /**
  * 主动性引擎（每 30 分钟由 timer 触发一次）：
@@ -17,7 +17,7 @@ import { sendPrivate } from './qq-send.js';
  * 闸门和打分都在 app/initiative.ts，这里只做取数和副作用。
  */
 const configPath = process.env.TIDEPOOL_CONFIG ?? 'config/tidepool.json';
-const { config, clock, policy, model, events: eventStore, storage, recentStore } =
+const { config, clock, policy, model, events: eventStore, storage, recentStore, governor, intents: intentStore, paths } =
   await bootstrapFromEnv(configPath);
 const now = clock.now();
 const owner = config.ownerIds[0];
@@ -109,11 +109,23 @@ if (lastAsked !== undefined) {
   candidates.push({ source: 'unfinished', material: lastAsked.text.slice(0, 80), weight: 0.7 });
 }
 
+await intentStore.expire(now);
+const dueIntents = await intentStore.pending(now);
+const dueIntent = dueIntents[0];
+if (dueIntent !== undefined) {
+  candidates.push({ source: 'intent', material: dueIntent.text, weight: 0.85 });
+}
+
 const chosen = pickInitiative(candidates);
 if (chosen === null) exit('没有值得主动说的候选');
 
 // 4. 生成
 const prompt = buildInitiativePrompt(chosen);
+if (!(await probeQq(config.transport))) {
+  console.log('QQ 桥不在线，跳过本次主动消息（不花模型钱）');
+  process.exit(0);
+}
+
 const result = await model.complete({
   messages: [
     { role: 'system', content: prompt.system },
@@ -126,9 +138,12 @@ const text = result.text.trim().slice(0, 120);
 if (text.length === 0) exit('模型没有给出内容');
 
 // 5. 发送 + 记账 + 记进短期上下文
+if (!(await governor.gate('private', owner, text))) {
+  exit('发送治理拦下（限速/重复/风控暂停）');
+}
 const code = await sendPrivate(config.transport, owner, text);
 console.log(`已发送: retcode=${code} source=${chosen.source} text=${text}`);
-if (code !== 0) exit('发送失败');
+if (code !== 0) { console.error('QQ 桥不在线，本次不发了'); process.exit(0); }
 
 await eventStore.append({
   type: 'proactive',
@@ -139,5 +154,9 @@ await eventStore.append({
   promptTokens: result.usage.promptTokens,
   completionTokens: result.usage.completionTokens,
 });
+await governor.record('private', owner, text);
+if (chosen.source === 'intent' && dueIntent !== undefined) {
+  await intentStore.mark(dueIntent.id, 'done');
+}
 const previous = await recentStore.load(owner, now.getTime());
 await recentStore.save(owner, [...previous, { at: Date.now(), text, self: true }]);

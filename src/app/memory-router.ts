@@ -1,6 +1,5 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { JsonStorage } from '../adapters/storage-json.js';
 import type { MemoryRecord } from '../core/types.js';
 import type { MemoryQuery, StoragePort } from '../ports/storage.js';
 
@@ -9,6 +8,8 @@ export interface MemoryRouterOptions {
   global: StoragePort;
   /** 每个群一个文件：data/memory/groups/<chatId>.json */
   groupDir: string;
+  /** 由组合根注入的存储工厂（app 不直接 new 适配器） */
+  openStore: (file: string) => StoragePort;
 }
 
 function safeName(chatId: string): string {
@@ -29,7 +30,7 @@ export class MemoryRouter {
   private storeFor(chatId: string): StoragePort {
     const cached = this.groups.get(chatId);
     if (cached !== undefined) return cached;
-    const store = new JsonStorage(join(this.options.groupDir, `${safeName(chatId)}.json`));
+    const store = this.options.openStore(join(this.options.groupDir, `${safeName(chatId)}.json`));
     this.groups.set(chatId, store);
     return store;
   }

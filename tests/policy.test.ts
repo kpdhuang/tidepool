@@ -363,14 +363,58 @@ test('别人说话时，主人刚叫过她也不会替主人接', () => {
 test('管理员只能下指令，普通聊天仍是 L0', async () => {
   const { resolveCapability, isAdmin, isOwner } = await import('../src/core/policy.js');
   const identity = { ownerIds: ['1001'], adminIds: ['2002'] };
-  const msg = (senderId: string, text: string) => message({ senderId, text });
+  const msg = (senderId: string, text: string, chatType: 'private' | 'group' = 'private') => message({ senderId, text, chatType });
 
   assert.equal(resolveCapability(msg('1001', '你好'), identity), 'L2');
   assert.equal(resolveCapability(msg('1001', '!status'), identity), 'L3');
-  assert.equal(resolveCapability(msg('2002', '你好'), identity), 'L0');
+  assert.equal(resolveCapability(msg('2002', '你好', 'private'), identity), 'L2');
+  assert.equal(resolveCapability(msg('2002', '你好', 'group'), identity), 'L0');
   assert.equal(resolveCapability(msg('2002', '!status'), identity), 'L3');
   assert.equal(resolveCapability(msg('3003', '!status'), identity), 'L0');
   assert.equal(isAdmin(msg('2002', 'x'), identity), true);
   assert.equal(isAdmin(msg('1001', 'x'), identity), false);
   assert.equal(isOwner(msg('2002', 'x'), identity), false);
+});
+
+test('话题跟随有轮数上限，接够了就闭环收尾', () => {
+  let now = new Date(PEAK);
+  const engine = new PolicyEngine(
+    {
+      ...DEFAULT_POLICY_CONFIG,
+      botId,
+      aliases: ['她'],
+      allowedGroups: ['1000000003'],
+      followUpMs: 60_000,
+      followUpProbability: 1,
+      maxEngagedTurns: 2,
+      minIntervalMs: 0,
+    },
+    { clock: { now: () => new Date(now) }, random: () => 0 },
+  );
+
+  const called = engine.decide({
+    message: message({ chatType: 'group', chatId: '1000000003', text: '在吗', mentions: [botId] }),
+    capability: 'L0',
+    spentTodayCny: 0,
+  });
+  assert.equal(called.action, 'model');
+
+  for (let i = 0; i < 2; i += 1) {
+    now = new Date(now.getTime() + 10_000);
+    const follow = engine.decide({
+      message: message({ chatType: 'group', chatId: '1000000003', text: '接着说 ' + i }),
+      capability: 'L0',
+      spentTodayCny: 0,
+    });
+    assert.equal(follow.reason, 'topic-follow');
+  }
+
+  now = new Date(now.getTime() + 10_000);
+  const closed = engine.decide({
+    message: message({ chatType: 'group', chatId: '1000000003', text: '还接吗' }),
+    capability: 'L0',
+    spentTodayCny: 0,
+  });
+  assert.equal(closed.action, 'ignore');
+  assert.equal(closed.reason, 'topic-closed');
 });

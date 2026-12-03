@@ -46,6 +46,14 @@ export function parseTestStats(output: string): { pass: number; fail: number } {
  * 只有发现问题时才值得花 token。
  */
 export async function scanHealth(options: { exec?: HealthExec; skipTests?: boolean } = {}): Promise<HealthReport> {
+  const root = process.env.TIDEPOOL_ROOT ?? process.cwd();
+  let loginPaused = false;
+  try {
+    await stat(`${root}/data/login-paused`);
+    loginPaused = true;
+  } catch {
+    loginPaused = false;
+  }
   const exec = options.exec ?? defaultExec;
   const checks: HealthCheck[] = [];
 
@@ -59,23 +67,52 @@ export async function scanHealth(options: { exec?: HealthExec; skipTests?: boole
     });
   }
 
-  for (const service of ['tidepool', 'dsh-web', 'wifi-prefer-hotspot']) {
+  for (const service of ['tidepool', 'tidepool-dashboard']) {
     const state = await exec('systemctl', ['is-active', service]);
+    const active = state.stdout.trim() === 'active';
     checks.push({
       name: `service:${service}`,
-      ok: state.stdout.trim() === 'active',
-      detail: state.stdout.trim() || 'unknown',
+      ok: active || (service === 'tidepool' && loginPaused),
+      detail: active ? 'active' : loginPaused ? 'paused' : state.stdout.trim() || 'unknown',
     });
   }
 
-  const napcat = await exec('sudo', ['-n', 'docker', 'ps', '--filter', 'name=napcat', '--format', '{{.Status}}']);
-  checks.push({ name: 'napcat', ok: napcat.stdout.trim().length > 0, detail: napcat.stdout.trim() || 'not running' });
+  // 仪表盘绑定必须是配置里那个地址：之前被改成 127.0.0.1 导致 Tailscale 访问不到
+  const dashEnv = await exec('systemctl', ['show', 'tidepool-dashboard', '-p', 'Environment']);
+  const bind = /TIDEPOOL_DASHBOARD_BIND=([0-9.]+)/.exec(dashEnv.stdout)?.[1] ?? '127.0.0.1';
+  const listens = await exec('ss', ['-ltn']);
+  const bindOk = listens.stdout.includes(`${bind}:8090`);
+  checks.push({
+    name: 'dashboard-bind',
+    ok: bindOk,
+    detail: `${bind}:8090 ${bindOk ? 'listening' : 'missing'}`,
+  });
 
-  const sockets = await exec('ss', ['-tn']);
+  // DSH 可能只跑远程实例（手机用），因此两个里有一个 active 就算健康
+  const dshLocal = await exec('systemctl', ['is-active', 'dsh-web']);
+  const dshRemote = await exec('systemctl', ['is-active', 'dsh-remote']);
+  const dshActive =
+    dshLocal.stdout.trim() === 'active' ? 'dsh-web' : dshRemote.stdout.trim() === 'active' ? 'dsh-remote' : '';
+  checks.push({
+    name: 'service:dsh',
+    ok: dshActive.length > 0,
+    detail: dshActive.length > 0 ? dshActive : 'none active',
+  });
+
+  const napcat = await exec('sudo', ['-n', 'docker', 'ps', '--filter', 'name=napcat', '--format', '{{.Status}}']);
+  checks.push({
+    name: 'napcat',
+    ok: napcat.stdout.trim().length > 0 || loginPaused,
+    detail: napcat.stdout.trim().length > 0 ? napcat.stdout.trim() : loginPaused ? 'paused' : 'not running',
+  });
+
+  // 看监听而不是看某一刻的 ESTABLISHED：掉线重连的瞬间不该判失败
+  const sockets = await exec('ss', ['-ltn']);
+  const listening = sockets.stdout.split('\n').some((line) => line.includes(':3001'));
   checks.push({
     name: 'onebot:3001',
-    ok: sockets.stdout.split('\n').some((line) => line.includes(':3001')),
-    detail: '3001 connection',
+    ok: listening || loginPaused,
+    detail: listening ? 'listening' : loginPaused ? 'paused' : 'not listening',
   });
 
   let auditFailures = 0;
@@ -103,8 +140,38 @@ export async function scanHealth(options: { exec?: HealthExec; skipTests?: boole
   const usePercent = Number(/(\d+)%/.exec(diskLine)?.[1] ?? 0);
   checks.push({ name: 'disk', ok: usePercent < 90, detail: `${usePercent}%` });
 
+  const clock = await exec('timedatectl', ['show', '-p', 'NTPSynchronized']);
+  checks.push({
+    name: 'clock',
+    ok: clock.stdout.includes('yes'),
+    detail: clock.stdout.trim() || 'unknown',
+  });
+
+  const failed = await exec('systemctl', ['--failed', '--no-legend', '--no-pager']);
+  const failedCount = failed.stdout.split('\n').filter((line) => line.trim().length > 0).length;
+  checks.push({ name: 'units-failed', ok: failedCount === 0, detail: String(failedCount) });
+
+
   let permissionsOk = true;
-  const root = process.env.TIDEPOOL_ROOT ?? process.cwd();
+  let queuePending = 0;
+  for (const name of ['defer.jsonl', 'late.jsonl', 'intents.jsonl']) {
+    try {
+      const raw = await readFile(`${root}/data/${name}`, 'utf8');
+      queuePending += raw
+        .split('\n')
+        .filter((line) => line.trim().length > 0)
+        .filter((line) => {
+          try {
+            return (JSON.parse(line) as { status?: string }).status === 'pending';
+          } catch {
+            return false;
+          }
+        }).length;
+    } catch {
+      // 没有队列文件就是 0
+    }
+  }
+  checks.push({ name: 'queues', ok: queuePending < 20, detail: `${queuePending} pending` });
   const required = [`${root}/.env`, `${root}/config/tidepool.json`];
   const optional = [
     `${root}/data/memory.json`,
@@ -116,23 +183,28 @@ export async function scanHealth(options: { exec?: HealthExec; skipTests?: boole
     `${root}/data/interests.json`,
     `${root}/data/curiosity-state.json`,
   ];
+  const loose: string[] = [];
   for (const file of required) {
     try {
       const info = await stat(file);
-      if ((info.mode & 0o077) !== 0) permissionsOk = false;
+      if ((info.mode & 0o077) !== 0) loose.push(file);
     } catch {
-      permissionsOk = false;
+      loose.push(`${file}(missing)`);
     }
   }
   for (const file of optional) {
     try {
       const info = await stat(file);
-      if ((info.mode & 0o077) !== 0) permissionsOk = false;
+      if ((info.mode & 0o077) !== 0) loose.push(file);
     } catch {
       // 可选文件不存在不算失败
     }
   }
-  checks.push({ name: 'secrets-mode', ok: permissionsOk, detail: permissionsOk ? '600' : 'too open' });
+  checks.push({
+    name: 'secrets-mode',
+    ok: loose.length === 0,
+    detail: loose.length === 0 ? '600' : `too open: ${loose.slice(0, 3).join(', ')}`,
+  });
 
   return {
     at: new Date().toISOString(),

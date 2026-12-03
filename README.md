@@ -17,13 +17,13 @@
 
 **它不是**：不是模型、不是框架、不是 SaaS。识图、语音、ASR、模型都是可替换的上游（见 [THIRD-PARTY.md](THIRD-PARTY.md)）。
 
-**状态**：alpha，一个人验证过，接口可能变（见 [STATUS.md](STATUS.md)）。
+**状态**：v0.2.0 alpha，一个人验证过，接口可能变（见 [STATUS.md](STATUS.md)）。
 
 ## 为什么开源，定位是什么
 
 自建主机方向的现成项目太少，于是自己做一遍。它的定位不是产品，是一个**可检索的参考实现**：
 
-- 有同样想法的人可以照着走一遍：[docs/DESIGN.md](docs/DESIGN.md) 把四个设计写成「问题 → 规则 → 证据 → 取舍」
+- 有同样想法的人可以照着走一遍：[docs/DESIGN.md](docs/DESIGN.md) 把四个设计写成「问题 → 规则 → 证据 → 取舍」；时间语义（时段 / 限流窗口 / 微时序 / 运维带）集中在 [docs/TIME.md](docs/TIME.md)
 - 也可以把整个目录丢给 AI，让它按 [AGENTS.md](AGENTS.md) 的契约装起来
 
 核心代码**不 import 任何协议库或模型 SDK**，适配层全在 `src/adapters/`：
@@ -36,10 +36,147 @@ QQ ⇄ NapCat(OneBot v11) ⇄ tidepool ── 策略层（该不该说 / 记什�
                          └─ 仪表盘 + 全屏 kiosk
 ```
 
+## 时段、积压与自主性
+
+- **时段表**（`config.schedule`）：07:30–23:30 在线；09:30–12:00 / 14:00–17:30 是上班档（极短、群里只回 @）；午休和晚间用强档；23:30 后离线
+- **下班回你**：上班档收到需要动脑的问题，先回一句「下班回你」（文案池轮换），存进 `data/defer.jsonl`
+- **积压消化**：18:00–22:59 每 10 分钟看一次 `tidepool-defer-worker`，有积压就回一条（间隔 20–180 秒，每档最多 3 条，档位按 18 点 / 19:30 / 22 点切换）
+- **她记着的事**：私聊结束后偶尔抽一条「以后要问的」存 `data/intents.jsonl`，到点由主动搭话触发；`!intents` 可查可删
+- **早上复盘**：08:15 一条私聊，交代昨天没回完的、今天记着的事
+- **成本**：账本按真实时段价格记（谷价半价），模型分 fast / strong 两档，只有需要动脑的私聊才用强档
+
+### 拟人化细节
+
+- 首条回复延迟：60% 5–30 秒、30% 30–180 秒、10% 3–15 分钟；群里没被叫更慢
+- **主人对话**：冷启动 1.2–3 秒，进入对话后 0.2–0.8 秒一条、分条间隔压到 0.25–0.75 秒（像一直在线）
+- 偶尔故意漏回（私聊 4%、群被叫 5%），像人没看到
+- 长回复分条，间隔 1–4 秒，偶尔停 2–3 秒；打字延迟按字数、封顶 12 秒
+- 限频：全局 2 条/分钟、私聊 40–240 秒、群聊 180–600 秒、每日 150 条、每群每小时 4 条
+- 相同文本 7 天内不重复；图片/链接每 20 条最多 1 个
+- 每天随机两段 20–50 分钟的「人不在」空档，群里这期间不回（`schedule.microOffline`）
+- 发送连续失败会熔断退避（5/15/60 分钟）；NapCat 镜像锁定版本（见 `deploy/napcat-image.txt`），换镜像等于换设备
+- 私聊漏回会在 10 分钟后补一句「刚看到」（`tidepool-late-worker`）
+- 主人私聊不打折：上班档不攒问题、不漏回、长度不压到极短（`schedule.defer.applyToOwner` 默认关）
+- 额外管理员私聊走独立人格（`visitor.md`），看不到主人私密记忆
+- 仪表盘「风控状态」：暂停状态、今日发送、近 1 小时重连、失败冷却
+
+## 手机访问（Tailscale）
+
+手机连上 Tailscale 后，打开仪表盘 `http://tailnet.example.ts.net:8090`，右上角 **D** 按钮会直接打开一个只绑 tailnet 的 DSH 实例（`dsh-remote`，39350），可以在手机上让 DSH 改代码；本机/屏幕上点 D 仍然开本地 DSH。
+
+```bash
+sudo tailscale up --ssh --hostname 本机
+sudo tailscale serve --bg --http=8090 8090
+```
+
+手机装 Tailscale、登录同一账号后：
+
+- 仪表盘：`http://tailnet.example.ts.net:8090`（或 `http://100.64.0.10:8090`）
+- SSH：`ssh me@100.64.0.10`（Tailscale SSH，免密钥）
+
+如果手机和树莓派在同一个热点/局域网，也可以直接开：
+
+- 仪表盘：`http://<树莓派局域网IP>:8090`（需要 `TIDEPOOL_DASHBOARD_BIND=0.0.0.0` + 防火墙只放行该网段）
+
+Play 商店区域受限时，Tailscale 官方 APK 可从 GitHub Releases 下载（`tailscale-android-universal-*.apk`），国内可用 `gh-proxy.com` 前缀加速。Android 同时只能开一个 VPN，用 Tailscale 时先关掉其他代理。
+
+仪表盘默认只监听 127.0.0.1；Tailnet 域名（`*.ts.net`、`100.x`、本机名）会被放行，公网域名仍拒绝（防 DNS rebinding）。
+
+## 账号风控暂停 / 恢复
+
+完整步骤见 [docs/RECOVERY.md](docs/RECOVERY.md)。
+
+风控期先停登录，别让自愈脚本反复拉起来：
+
+```bash
+sudo bash scripts/pause-qq.sh    # 停 tidepool + napcat，关掉所有发 QQ 的定时器（仪表盘保留）
+sudo bash scripts/resume-qq.sh   # 恢复服务；仍需扫码登录
+```
+
+暂停期间 `data/login-paused` 会让 net-heal 直接退出。恢复后扫码登录，再等 10 分钟无掉线，暂停标记会自动解除。
+
+## 单机试聊（不经过 QQ）
+
+用同一套人格、记忆和上下文，直接在终端里聊：
+
+```bash
+npm run chat -- "今天有点累，不想上班"
+npm run chat -- "那你说我该摸到几点"   # 会带上刚才的上下文
+npm run chat -- --reset                 # 清空本地记录
+```
+
+记录存在 `data/local-chat.json`，不会写进 QQ 的对话和记忆。仪表盘「聊天」页也有「本地试聊（不经过 QQ）」勾选框，直接在浏览器里调。
+
+试聊和主人私聊都支持联网搜索：说「搜一下 xxx / 帮我查一下 xxx / 搜索：xxx」会先抓 Bing 前 3 条结果再回答（6 秒超时，搜不到就照常聊）。
+
+## 外接设备（ESP32）
+
+仪表盘提供 `/api/device/*`：读状态、读最近消息、以主人身份发一句话。token 在 `data/device-token`。协议见 `docs/DEVICE.md`，示例固件在 `examples/esp32/tidepool_device.ino`。
+
+```bash
+TOKEN=$(cat data/device-token)
+curl -H "x-device-token: $TOKEN" http://127.0.0.1:8090/api/device/status
+```
+
+## 网页终端
+
+仪表盘右上角「▸_」按钮打开终端（只在 127.0.0.1 可用，需自定义请求头，15 秒超时 / 20KB 输出上限），适合没法直接上机器时排查问题：
+
+```bash
+systemctl status tidepool --no-pager
+journalctl -u tidepool -n 50 --no-pager
+```
+
+## 蓝牙音箱
+
+```bash
+bluetoothctl scan on                 # 平板进配对模式
+bluetoothctl pair <MAC>              # 两边确认配对码
+bluetoothctl trust <MAC>
+bluetoothctl connect <MAC>
+pactl set-default-sink bluez_output.<MAC>.1
+```
+
+音频链路：ALSA `pulse` 设备 → PipeWire 默认 sink。把 `speaker.device` 设成 `pulse`，TTS 就会从蓝牙音箱出声（`speaker.enabled` 开关在设置页）。
+
+## Night Maintenance & Cooldown（夜间冷却与自维护）
+
+- 23:30–07:30 完全不登号、不回消息（时段表 offline），CPU 降到 1.4GHz、风扇停
+- 07:45–08:30 才做重活：备份、记忆衰减/合并/压缩、健康报告、自学习复盘
+- 07:55 清 docker 镜像、journal 只留 200MB、drop caches，给白天让内存
+- 重启/重连后 40 分钟「潜水」：只读群消息，不接话（`schedule.wakeQuietMinutes`）
+- 10 分钟内最多 12 条，突发连发会被 `burst-cap` 拦下
+
+不每天登出的原因：退出再登录本身就是一次高风险事件（异地/新设备判定），
+保持登录但静默比「晚上挂断、早上重登」更安全。
+
+## 夜间静音
+
+默认 **22:30–07:30** 自动把主机压到最低档，白天恢复；每 10 分钟校准一次（`tidepool-quiet.timer`）。
+
+| 项 | 夜间 | 白天 |
+|---|---|---|
+| CPU | 封顶 1.4GHz（这颗 3700U 的最低 P-state）+ 关 boost | 2.3GHz + boost |
+| GPU | `power_dpm_force_performance_level=low`（kiosk 是静态页，够用） | `auto` |
+
+实测空载温度 **74°C → 40°C**（约 1 分钟），负载下也稳定在 1.4GHz / 40°C。
+风扇由 EC 自己控制（这台机器没有 PWM 接口），所以「静音」是通过降低发热实现的。
+
+手动：
+
+```bash
+sudo scripts/night-quiet.sh status   # 当前档位与温度
+sudo scripts/night-quiet.sh on       # 立刻入夜
+sudo scripts/night-quiet.sh off      # 立刻恢复
+```
+
+时间窗口和封顶频率可用环境变量改（在单元里加 `Environment=`）：
+`QUIET_START` / `QUIET_END` / `QUIET_MAX_KHZ`。
+
 ## 三分钟安装（文件包）
 
 ```bash
-tar xf tidepool-*.tar.gz && cd tidepool-0.1.0
+tar xf tidepool-*.tar.gz && cd tidepool-0.2.0
 scripts/setup.sh        # 填：她的名字、主人 QQ、机器人 QQ、群、NapCat token、模型 key
 scripts/install.sh      # 依赖 → 构建 → 安装 systemd → 自检
 ```
@@ -248,8 +385,9 @@ node dist/src/cli/dashboard.js        # 监听 http://127.0.0.1:8090
 
 ## WiFi 优先级与自愈
 
-- `tidepool-wifi-failover.timer` 每 2 分钟检查：有网不动；没网时按 家里WiFi → 备用热点 顺序切换。wpa 里 家里WiFi 优先级 10、备用热点 5。
+- `tidepool-wifi-failover.timer` 每 2 分钟检查：有网不动；**连续 3 次没网**才切换，切完 10 分钟内不再动（滞回，避免把 QQ 反复踢下线）。
 - `tidepool-net-heal.timer` 每 3 分钟检查 3001 与 tidepool，掉了自动拉起。
+- 会花模型的定时任务（proactive / curiosity / github-scan）先探测 QQ 桥，离线直接跳过，不白花模型钱。
 - NapCat WebUI 已设 `autoLoginAccount=1000000002`，重启后自动快速登录。
 
 ## 分层记忆（各群独立 + 总记忆互通）

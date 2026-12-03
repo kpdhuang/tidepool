@@ -8,6 +8,7 @@ export const MARKUP = `<header>
     <button id="refresh" type="button">刷新</button>
   </div>
 </header>
+<button class="qq-banner" id="qqBanner" type="button" hidden>QQ 掉登录了 · 点这里扫码</button>
 <main>
   <div class="dash">
   <section class="cards" id="stats"></section>
@@ -28,6 +29,7 @@ export const MARKUP = `<header>
     <div class="card a-memory"><h2>记忆 <button class="mini-btn" id="memoryExpand" type="button">展开</button></h2><div id="memory"></div></div>
     <div class="card a-interest"><h2>B 站 · 主动推送</h2><div id="interest"></div></div>
     <div class="card a-services"><h2>服务</h2><div id="services"></div></div>
+    <div class="card a-risk"><h2>风控状态</h2><div id="risk"></div></div>
     <div class="card a-health"><h2>健康巡检</h2><div id="health"></div></div>
   </section>
   <section class="grid opsrow">
@@ -42,6 +44,9 @@ export const MARKUP = `<header>
         <div class="name-pill"><b>她</b><span class="pill-dot"></span></div>
         <div class="char-actions">
           <button class="icon-btn" id="uploadBtn" type="button" aria-label="换图" title="换图">🖼</button>
+          <button class="icon-btn" id="deviceBtn" type="button" aria-label="设备" title="设备接口">📟</button>
+          <button class="icon-btn" id="dshBtn" type="button" aria-label="DSH" title="打开 DSH">D</button>
+          <button class="icon-btn" id="termBtn" type="button" aria-label="终端" title="终端">▸_</button>
           <button class="icon-btn" id="settingsBtn" type="button" aria-label="设置" title="设置">⚙</button>
         </div>
       </div>
@@ -75,6 +80,7 @@ export const MARKUP = `<header>
           </div>
           <div class="feed-list" id="memResults" hidden></div>
           <div class="c-feed" id="qqfeed"></div>
+          <label class="hint" style="display:flex;gap:6px;align-items:center;margin-bottom:4px"><input type="checkbox" id="chatLocal"> 本地试聊（不经过 QQ）</label>
           <form class="send-row chat-send" id="chatForm">
             <input id="chatInput" maxlength="300" autocomplete="off" placeholder="和她说点什么（发到 QQ）">
             <button type="submit" class="send-btn">发送</button>
@@ -127,7 +133,8 @@ export const MARKUP = `<header>
         <label>模型<input id="setVisionModel" autocomplete="off" placeholder="microsoft/Florence-2-base"></label>
       </section>
       <section><h3>QQ 登录</h3>
-        <div class="set-row"><button class="send-btn" id="setQqLogin" type="button">打开 NapCat 登录页</button><span class="hint" id="setQqLoginState">掉登录时在这里扫码</span></div>
+        <div class="set-row"><button class="send-btn" id="setQqLogin" type="button">打开 NapCat 登录页</button><button class="send-btn" id="setQqQr" type="button">刷新二维码</button><span class="hint" id="setQqLoginState">掉登录时在这里扫码</span></div>
+        <img class="qr-img" id="setQr" alt="QQ 登录二维码" hidden>
       </section>
       <section><h3>WiFi</h3>
         <div class="hint" id="setWifiState">读取中…</div>
@@ -144,6 +151,28 @@ export const MARKUP = `<header>
         <span class="hint" id="setVolVal"></span>
       </section>
       <div class="set-row"><button class="send-btn" id="setSave" type="button">保存</button><span class="hint" id="setMsg"></span></div>
+    </div>
+  </div>
+</div>
+<div class="settings-modal" id="termModal" hidden>
+  <div class="settings-card">
+    <div class="settings-head"><b>终端</b><button class="icon-btn" id="termClose" type="button" aria-label="关闭">✕</button></div>
+    <div class="settings-body">
+      <label>命令（只在 127.0.0.1 可用，25 秒超时）<input id="termCmd" autocomplete="off" placeholder="systemctl status tidepool --no-pager"></label>
+      <div class="set-row"><button class="send-btn" id="termRun" type="button">运行</button><span class="hint" id="termHint"></span></div>
+      <pre class="term-out" id="termOut"></pre>
+    </div>
+  </div>
+</div>
+<div class="settings-modal" id="deviceModal" hidden>
+  <div class="settings-card">
+    <div class="settings-head"><b>设备接口（ESP32）</b><button class="icon-btn" id="deviceClose" type="button">✕</button></div>
+    <div class="settings-body">
+      <div class="hint" id="deviceStatus"></div>
+      <pre class="term-out" id="deviceMessages"></pre>
+      <label>以主人身份发一句<input id="deviceText" autocomplete="off" placeholder="在吗"></label>
+      <div class="set-row"><button class="send-btn" id="deviceSend" type="button">发送</button><span class="hint" id="deviceHint"></span></div>
+      <label>设备 token（贴进固件）<input id="deviceToken" readonly></label>
     </div>
   </div>
 </div>

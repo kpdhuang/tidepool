@@ -22,3 +22,58 @@ export function visibleMemories(
   if (chatType !== 'group') return [...records];
   return records.filter((record) => isSharedMemory(record) || isGroupMemory(record));
 }
+
+
+/**
+ * 按说话人角色决定可见记忆：
+ * - 主人：全部
+ * - 管理员：除主人私密外的都可见（共享、群、自己聊过的）
+ * - 陌生人：只看到共享
+ */
+export function visibleForRole(
+  records: readonly MemoryRecord[],
+  chatType: ChatType,
+  role: 'owner' | 'admin' | 'stranger',
+  chatId: string,
+): MemoryRecord[] {
+  if (chatType === 'group') return visibleMemories(records, 'group');
+  if (role === 'owner') return [...records];
+  if (role === 'admin') {
+    return records.filter(
+      (record) => !record.tags.includes('owner') || record.tags.includes(`chat:${chatId}`),
+    );
+  }
+  return records.filter((record) => record.tags.includes('shared'));
+}
+
+
+/** 通道级隔离：私聊只读自己的/owner/shared，群只读本群/shared，互不串。 */
+export function visibleForChannel(
+  records: readonly MemoryRecord[],
+  message: { chatType: ChatType; chatId: string },
+  role: 'owner' | 'admin' | 'stranger',
+): MemoryRecord[] {
+  const chatTag = `chat:${message.chatId}`;
+  const groupTag = `group:${message.chatId}`;
+  const scoped =
+    message.chatType === 'private'
+      ? records.filter(
+          (record) =>
+            !record.tags.some((tag) => tag.startsWith('group:')) &&
+            (record.tags.includes('private') ||
+              record.tags.includes('owner') ||
+              record.tags.includes(chatTag) ||
+              record.tags.includes('shared')),
+        )
+      : records.filter(
+          (record) =>
+            record.tags.includes('group') ||
+            record.tags.includes(groupTag) ||
+            record.tags.includes('shared'),
+        );
+  if (role === 'owner') return scoped;
+  if (role === 'admin') {
+    return scoped.filter((record) => !record.tags.includes('owner') || record.tags.includes(chatTag));
+  }
+  return scoped.filter((record) => record.tags.includes('shared'));
+}

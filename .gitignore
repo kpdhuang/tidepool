@@ -10,3 +10,6 @@ config/tidepool.json
 assets/companion/custom.*
 assets/companion/upload.json
 release/
+
+# 自优化覆盖层（机器写，可回滚）
+config/tuning.json

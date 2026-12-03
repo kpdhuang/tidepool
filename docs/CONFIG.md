@@ -9,7 +9,7 @@
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `ownerIds` | —（必填） | 主人 QQ，逗号分隔也支持环境变量 `TIDEPOOL_OWNER_IDS`。主人能聊、能用指令、能触发记忆/语音 |
-| `adminIds` | `[]` | 管理员 QQ：**只能下 `!` 指令**，不参与人格对话/记忆/语音 |
+| `adminIds` | `[]` | 额外管理员（可选）。主人本身始终有管理员权限；额外管理员私聊可聊天、看不到主人私密记忆 |
 | `policy.botId` | `''` | 机器人自己的 QQ，用于 @ 检测 |
 | `policy.aliases` | `[]` | 群里对她的称呼（如 `她`），命中即视为叫她 |
 | `policy.allowedGroups` | 不限制 | 允许发言的群号。**留空 = 所有群都回**，会警告 |
@@ -60,6 +60,21 @@
 | `initiative.activeSuppressMinutes` | `90` | 主人刚说过话的这段时间内不插嘴（`TIDEPOOL_INITIATIVE_ACTIVE_MINUTES`） |
 
 详见 [AUTONOMY.md](./AUTONOMY.md)。
+
+## 4.6 时段表（schedule）
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `schedule.online` / `offline` | `07:30` / `23:30` | 在线窗口，之外完全沉默 |
+| `schedule.weekend` | `evening` | 周末整天走晚间档 |
+| `schedule.periods[]` | 见 example | 每段：`name/from/to/tier/length/defer` |
+| `schedule.defer.enabled` | `true` | 上班档攒复杂问题 |
+| `schedule.defer.until` | `17:30` | 到点开始回积压 |
+| `schedule.defer.maxPerBatch` | `3` | 每档最多回几条 |
+| `schedule.defer.staleMinutes` | `720` | 超过 12 小时作废 |
+| `schedule.defer.applyToOwner` | `false` | 主人私聊的问题是否也攒到下班（默认否，主人随时能问） |
+
+`model.strong.model` 配强档模型（如 `deepseek-v4-pro`）；不配就和 `model.model` 同一个。
 
 ## 5. 上下文与人设
 

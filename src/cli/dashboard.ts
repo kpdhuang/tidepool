@@ -43,7 +43,8 @@ qq?.start();
 const server = createDashboardServer({ root: process.cwd(), ...(qq !== undefined ? { qq } : {}) });
 
 // 只监听本机回环：面板里有聊天/记忆元数据，不往局域网暴露。
-server.listen(port, '127.0.0.1', () => {
+const bind = process.env.TIDEPOOL_DASHBOARD_BIND ?? '127.0.0.1';
+server.listen(port, bind, () => {
   console.log(`[dashboard] http://127.0.0.1:${port} （只读）`);
 });
 

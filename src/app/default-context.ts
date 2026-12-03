@@ -112,7 +112,7 @@ export class DefaultContextBuilder implements ContextBuilderPort {
       now,
       kindBonus: { fact: 0.12, preference: 0.15, skill: 0.08, meme: 0.02 },
     });
-    const mode = modeFor(input.capability, input.message.chatType);
+    const mode = modeFor(input.capability, input.message.chatType, input.senderRole ?? 'owner');
     // 稳定前缀：人格/模式单独一条 system，跨轮不变，方便模型侧前缀缓存命中。
     const stable = composeSystemPrompt({
       persona: this.options.persona,
@@ -150,10 +150,18 @@ export class DefaultContextBuilder implements ContextBuilderPort {
     const glossaryBlock = (input.glossary ?? []).length === 0
       ? ''
       : '群里的黑话：' + (input.glossary ?? []).map((item) => `${item.term}=${item.meaning}`).join('；');
-    const groupHint = input.message.chatType === 'group'
-      ? '群聊提示：先看[群聊近况]再开口。能顺着他们正在聊的接就接；同一个词最多问一次，不要连续追问「啥意思/啥玩意」，也不要每句都反问。接不上就用短句自嘲带过，或干脆不回。'
+    const styleBlock = (input.styleHint ?? '').length > 0 ? `风格约束：${input.styleHint}` : '';
+    const webBlock =
+      (input.webResults ?? '').length > 0
+        ? `联网查到的资料（可以自然地说「我搜了一下」，别照抄；拿不准就说没查到）：\n${input.webResults}`
+        : '';
+    const privateHint = input.message.chatType === 'private'
+      ? '私聊提示：像发微信一样接他最后一句，一两句为主；顺着上一轮的具体内容接，不要每次换话题；不要连续两轮都用问句收尾；别总结、别列点、别说自己正在做什么；偶尔可以提一句以前的事。'
       : '';
-    const variable = [memoryBlock, timeLine, groupHint, glossaryBlock, transcriptBlock]
+    const groupHint = input.message.chatType === 'group'
+      ? '群聊提示：先看[群聊近况]再开口。能顺着他们正在聊的接就接；同一个词最多问一次，不要连续追问「啥意思/啥玩意」，也不要每句都反问；不要连续两轮都用问句收尾。接不上就用短句自嘲带过，或干脆不回。'
+      : '';
+    const variable = [memoryBlock, timeLine, webBlock, styleBlock, privateHint, groupHint, glossaryBlock, transcriptBlock]
       .filter((part) => part.length > 0)
       .join('\n');
     return [

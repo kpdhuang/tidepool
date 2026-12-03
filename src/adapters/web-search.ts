@@ -5,15 +5,11 @@ const UA =
 const CACHE_MS = 10 * 60_000;
 const MAX_QUERY = 200;
 
-export interface SearchHit {
-  title: string;
-  url: string;
-  snippet: string;
-}
+import type { SearchHit, WebSearchPort } from '../ports/web-search.js';
 
-export interface WebSearchLike {
-  search(query: string): Promise<SearchHit[]>;
-}
+export type { SearchHit };
+
+export interface WebSearchLike extends WebSearchPort {}
 
 const NAMED_ENTITIES: Record<string, string> = {
   amp: '&',
@@ -111,7 +107,7 @@ export function parseBingHtml(html: string): SearchHit[] {
   return hits;
 }
 
-export class BingSearch implements WebSearchLike {
+export class BingSearch implements WebSearchPort {
   private readonly fetchImpl: typeof fetch;
   private readonly cache = new Map<string, { at: number; hits: SearchHit[] }>();
 

@@ -11,6 +11,7 @@ import {
 import * as assets from './ops/assets.js';
 import * as content from './ops/content.js';
 import * as drive from './ops/drive.js';
+import * as intentsOps from './ops/intents.js';
 import * as interests from './ops/interests.js';
 import * as glossaryOps from './ops/glossary.js';
 import * as memoryOps from './ops/memory.js';
@@ -27,7 +28,7 @@ export { OPS_SERVICES } from './ops/context.js';
 const HELP = [
   '可用指令：',
   '!status | !report | !net | !diag',
-  '!why [N]（她最近为什么说 / 为什么不说） | !drive（主动性）',
+  '!why [N]（她最近为什么说 / 为什么不说） | !drive（主动性） | !intents（她记着的事）',
   '!search <关键词>（联网查资料）',
   '!restart <服务> | !logs <服务> [行数]',
   '!do <任务>（自主执行） | !dev <给开发的话>',
@@ -70,6 +71,8 @@ export class OpsHandler {
         return system.status(ctx);
       case '!drive':
         return drive.drive(ctx);
+      case '!intents':
+        return intentsOps.intents(ctx, args);
       case '!why':
       case '!为什么':
         return why.why(ctx, args);

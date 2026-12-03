@@ -65,6 +65,27 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             debug(f"js error {exc}")
 
+    def on_mem_js(webview: WebKit2.WebView, result: object, _data: object) -> None:
+        try:
+            debug("memory " + webview.evaluate_javascript_finish(result).to_string())
+        except Exception as exc:  # noqa: BLE001
+            debug(f"memory js error {exc}")
+
+    def probe_memory(webview: WebKit2.WebView) -> bool:
+        webview.evaluate_javascript(
+            "JSON.stringify({len:(document.getElementById('memory')||{}).textContent.length,"
+            "btn:(document.getElementById('memoryExpand')||{}).textContent})",
+            -1, None, None, None, on_mem_js, None,
+        )
+        return False
+
+    def click_memory(webview: WebKit2.WebView) -> bool:
+        webview.evaluate_javascript(
+            "(document.getElementById('memoryExpand')||{click:function(){}}).click()",
+            -1, None, None, None, None, None,
+        )
+        return False
+
     def probe(webview: WebKit2.WebView) -> bool:
         webview.evaluate_javascript(
             "JSON.stringify({vp:[innerWidth,innerHeight],h:document.body.scrollHeight,"
@@ -75,7 +96,7 @@ def main() -> int:
             "greet:(function(){var e=document.getElementById('greet');if(!e)return null;var r=e.getBoundingClientRect();return [e.textContent,Math.round(r.top),Math.round(r.height)]})(),"
             "row:(function(){var e=document.getElementById('cottageForm');if(!e)return null;var r=e.getBoundingClientRect();return [Math.round(r.top),Math.round(r.height)]})(),"
             "tabs:(function(){var e=document.querySelector('.char-nav');if(!e)return null;var r=e.getBoundingClientRect();return [Math.round(r.top),Math.round(r.height)]})(),"
-            "privacy:(function(){var e=document.getElementById('privacy');return e?[e.className,getComputedStyle(e).opacity]:null})(),"
+            "banner:(function(){var e=document.getElementById('qqBanner');return e?[e.hidden,e.textContent]:null})(),privacy:(function(){var e=document.getElementById('privacy');return e?[e.className,getComputedStyle(e).opacity]:null})(),"
             "href:location.href})",
             -1,
             None,
@@ -100,6 +121,9 @@ def main() -> int:
             )
         if event == WebKit2.LoadEvent.FINISHED:
             GLib.timeout_add_seconds(6, probe, webview)
+            if os.environ.get("KIOSK_PROBE_MEMORY") == "1":
+                GLib.timeout_add_seconds(8, click_memory, webview)
+                GLib.timeout_add_seconds(16, probe_memory, webview)
 
     def retry(webview: WebKit2.WebView, _event: object, _uri: str, error: object) -> bool:
         print(f"[kiosk] load failed: {error}; retry in 5s", file=sys.stderr, flush=True)

@@ -35,6 +35,8 @@ export interface PolicyEngineConfig {
   followUpMs?: number;
   /** 窗口内没被叫时接话的概率 */
   followUpProbability?: number;
+  /** 一次话题最多接几轮，超过就闭环收尾 */
+  maxEngagedTurns?: number;
   budgets: Record<ModelTier, number>;
   priceCalendar: readonly PriceWindow[];
   quietHours?: { from: string; to: string };

@@ -3,7 +3,7 @@ Description=Nightly Tidepool self-maintenance
 
 [Timer]
 RandomizedDelaySec=20
-OnCalendar=*-*-* 04:00:00
+OnCalendar=*-*-* 08:10:00
 Persistent=true
 
 [Install]

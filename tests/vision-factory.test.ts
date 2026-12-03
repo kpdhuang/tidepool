@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createVision } from '../src/app/vision-factory.js';
+import { createVision } from '../src/composition/vision.js';
 import type { TidepoolConfig } from '../src/config.js';
 
 type VisionConfig = TidepoolConfig['vision'];

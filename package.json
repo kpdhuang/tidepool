@@ -1,6 +1,6 @@
 {
   "name": "tidepool",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Tidepool — a cost-aware personal AI assistant chassis for aging Linux hardware.",
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "clean": "rm -rf dist",
-    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "build": "bash scripts/build.sh",
     "test": "npm run build && node --test dist/tests/*.test.js",
     "replay": "npm run build && node dist/src/cli/replay.js tests/fixtures/private.json",
     "probe": "npm run build && node dist/src/cli/probe.js",
@@ -21,7 +21,11 @@
     "proactive": "node dist/src/cli/proactive.js",
     "dashboard": "node dist/src/cli/dashboard.js",
     "config:check": "node dist/src/cli/config-check.js",
-    "doctor": "bash scripts/doctor.sh"
+    "doctor": "bash scripts/doctor.sh",
+    "chat": "node dist/src/cli/local-chat.js",
+    "outcomes": "node dist/src/cli/outcomes.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "npm run typecheck && npm test"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

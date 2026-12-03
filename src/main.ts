@@ -1,9 +1,9 @@
-import { Agent } from './app/agent.js';
+import { assembleAgent } from './app/assemble.js';
+import { JsonStorage } from './adapters/storage-json.js';
 import { bootstrap } from './app/bootstrap.js';
 import { createPanelInServer } from './app/panel-in.js';
 import { loadPanelToken } from './app/panel-token.js';
-import { createVision } from './app/vision-factory.js';
-import { OpsHandler } from './app/ops.js';
+import { createVision } from './composition/vision.js';
 import { StickerStore } from './stickers/store.js';
 import { HeuristicTagger } from './stickers/tagger.js';
 import { StickerPipeline } from './stickers/pipeline.js';
@@ -55,8 +55,8 @@ if (!lock.ok) {
   process.exit(1);
 }
 
-const { clock, persona, models, storage, events, policy, context, recentStore } =
-  await bootstrap(config);
+const runtime = await bootstrap(config);
+const { clock, persona, models, storage, events, policy, context, recentStore, governor, deferQueue, intents, lateReplies, webSearch, paths } = runtime;
 
 const transport = new OneBotTransport({
   url: config.transport.url,
@@ -77,7 +77,11 @@ await speaker.init();
 
 const glossary = new Glossary(config.paths.glossary);
 await glossary.load();
-const groupMemory = new MemoryRouter({ global: storage, groupDir: config.paths.groupMemory });
+const groupMemory = new MemoryRouter({
+  global: storage,
+  groupDir: config.paths.groupMemory,
+  openStore: (file) => new JsonStorage(file),
+});
 
 const stickers = config.stickers.enabled
   ? new StickerPipeline({
@@ -88,52 +92,26 @@ const stickers = config.stickers.enabled
     })
   : undefined;
 
-const agent = new Agent({
+const agent = assembleAgent({
+  config,
+  runtime,
   transport,
-  models,
-  storage,
-  clock,
-  identity: { ownerIds: config.ownerIds, adminIds: config.adminIds },
-  policy,
-  context,
-  ops: new OpsHandler({
-    storage,
-    glossary,
-    eventsPath: config.eventsPath,
-    inboxPath: config.paths.inbox,
-    auditPath: config.paths.audit,
-    proposalsPath: config.paths.proposals,
-    interestsPath: config.paths.interests,
-    remindersPath: config.paths.reminders,
-    initiative: config.initiative,
-    netIface: config.net.interface,
-    netProbeUrl: config.net.probeUrl,
-    dailyCostCny: config.policy.dailyCostCny,
-    clock,
-    bilibiliBridge,
-    speaker,
-    stickers,
-    saveAsset: async (data: Buffer, mime: string) =>
-      (await saveOwnedImage(process.cwd(), data, mime)) !== null,
-  }),
-  humanize: true,
-  events,
   vision,
   asr,
   speaker,
   stickers,
   bilibili,
+  bilibiliBridge,
+  autonomy,
   recentStore,
   groupMemory,
-  recent: {
-    limit: config.context.recentLimit,
-    ttlMs: config.context.recentTtlMinutes * 60_000,
-  },
-  knownGroups: config.policy.allowedGroups ?? [],
-  onOwnerText: async (text) => { await noteCuriosityReaction(text); },
-  botId: config.policy.botId,
-  aliases: config.policy.aliases,
-  autonomy,
+  governor,
+  deferQueue,
+  intents,
+  lateReplies,
+  webSearch,
+  paths,
+  glossary,
 });
 
 agent.ledger.seedSpent(new Date(), await todaySpentFromEvents(config.eventsPath));

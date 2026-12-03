@@ -307,3 +307,59 @@ test('伙伴接口：记忆搜索、交代列表、聊天发送', async () => {
   await new Promise<void>((resolve) => agent.close(() => resolve()));
   await rm(root, { recursive: true, force: true });
 });
+
+test('HTTP：终端接口需要请求头，且能执行命令', async () => {
+  const root = await makeRoot();
+  const server = createDashboardServer({ root, exec: fakeExec, fetchImpl: fakeFetch, now: () => NOW });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+
+  const denied = await fetch(`${base}/api/exec`, { method: 'POST', body: JSON.stringify({ cmd: 'echo hi' }) });
+  assert.equal(denied.status, 403);
+
+  const ok = await fetch(`${base}/api/exec`, {
+    method: 'POST',
+    headers: { 'x-requested-with': 'tidepool-terminal' },
+    body: JSON.stringify({ cmd: 'echo hi' }),
+  });
+  assert.equal(ok.status, 200);
+  const body = (await ok.json()) as { stdout: string };
+  assert.ok(body.stdout.includes('hi'));
+
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await rm(root, { recursive: true, force: true });
+});
+
+test('HTTP：本地试聊需要自定义请求头', async () => {
+  const root = await makeRoot();
+  const server = createDashboardServer({ root, exec: fakeExec, fetchImpl: fakeFetch, now: () => NOW });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+  const denied = await fetch(`${base}/api/local-chat`, { method: 'POST', body: JSON.stringify({ text: 'hi' }) });
+  assert.equal(denied.status, 403);
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await rm(root, { recursive: true, force: true });
+});
+
+test('设备接口：无 token 401，有 token 返回状态', async () => {
+  const root = await makeRoot();
+  const server = createDashboardServer({ root, exec: fakeExec, fetchImpl: fakeFetch, now: () => NOW });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+
+  const denied = await fetch(`${base}/api/device/status`);
+  assert.equal(denied.status, 401);
+
+  const { readDeviceToken } = await import('../src/dashboard/device.js');
+  const token = await readDeviceToken(root);
+  const ok = await fetch(`${base}/api/device/status`, { headers: { 'x-device-token': token } });
+  assert.equal(ok.status, 200);
+  const body = (await ok.json()) as { paused: boolean };
+  assert.equal(typeof body.paused, 'boolean');
+
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await rm(root, { recursive: true, force: true });
+});

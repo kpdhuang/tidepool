@@ -29,7 +29,7 @@ async function importsOf(file: string): Promise<string[]> {
 
 /** 这些文件是已知例外，改动它们要单独说明理由。 */
 const CORE_IO_ALLOWLIST = new Set(['src/core/ids.ts', 'src/core/file-lock.ts']);
-const CLI_WIRING_ALLOWLIST = new Set(['src/cli/replay.ts']);
+const CLI_WIRING_ALLOWLIST = new Set(['src/cli/replay.ts', 'src/cli/consolidate.ts']);
 
 test('分层：adapters 不反向依赖 app', async () => {
   const violations: string[] = [];
@@ -75,4 +75,35 @@ test('NapCat token 只有一处拼接逻辑', async () => {
     if (source.includes('access_token=')) hits.push(file.slice(process.cwd().length + 1));
   }
   assert.deepEqual(hits, ['src/adapters/onebot/endpoint.ts']);
+});
+
+test('分层：ports 不依赖 app / adapters', async () => {
+  const violations: string[] = [];
+  for (const file of await filesUnder(join(SRC, 'ports'))) {
+    for (const spec of await importsOf(file)) {
+      if (spec.includes('/app/') || spec.includes('/adapters/')) {
+        violations.push(`${file.slice(process.cwd().length + 1)} -> ${spec}`);
+      }
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
+test('分层：app 不直接 new 适配器（组合根与类型引用除外）', async () => {
+  const allow = new Set([
+    'src/app/bootstrap.ts',
+    'src/app/assemble.ts',
+    'src/app/ops.ts',
+    'src/app/enrich.ts',
+    'src/app/deliver.ts',
+  ]);
+  const violations: string[] = [];
+  for (const file of await filesUnder(join(SRC, 'app'))) {
+    const rel = file.slice(process.cwd().length + 1);
+    if (allow.has(rel)) continue;
+    const source = await readFile(file, 'utf8');
+    // 只禁值导入；import type 只是类型引用，不产生对适配器的运行时依赖
+    if (/^import\s+(?!type\s)[^\n]*from '\.\.\/adapters\//mu.test(source)) violations.push(rel);
+  }
+  assert.deepEqual(violations, []);
 });

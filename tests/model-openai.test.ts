@@ -81,3 +81,30 @@ test('缓存命中 token 按 cacheHitInput 计价', async () => {
   assert.equal(result.usage.cachedPromptTokens, 60);
   assert.equal(result.usage.costCny, (40 * 2 + 60 * 0.04 + 50 * 8) / 1_000_000);
 });
+
+test('网关 5xx 重试一次后成功', async () => {
+  let calls = 0;
+  const fakeFetch = (async () => {
+    calls += 1;
+    if (calls === 1) return new Response('busy', { status: 502 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: '重试好了' } }], usage: {} }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+  const model = new OpenAIModel({ baseUrl: 'https://api.example.com', model: 'm', apiKey: 'k', fetchImpl: fakeFetch });
+  const result = await model.complete({ messages: [{ role: 'user', content: 'hi' }], budgetTokens: 32, capability: 'L2' });
+  assert.equal(result.text, '重试好了');
+  assert.equal(calls, 2);
+});
+
+test('4xx 不重试', async () => {
+  let calls = 0;
+  const fakeFetch = (async () => {
+    calls += 1;
+    return new Response('bad', { status: 400 });
+  }) as typeof fetch;
+  const model = new OpenAIModel({ baseUrl: 'https://api.example.com', model: 'm', apiKey: 'k', fetchImpl: fakeFetch });
+  await assert.rejects(() => model.complete({ messages: [{ role: 'user', content: 'hi' }], budgetTokens: 32, capability: 'L2' }));
+  assert.equal(calls, 1);
+});

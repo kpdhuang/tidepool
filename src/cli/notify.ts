@@ -1,4 +1,4 @@
-import { loadConfig } from '../config.js';
+import { bootstrapFromEnv } from '../app/bootstrap.js';
 import { sendPrivate } from './qq-send.js';
 
 const text = process.argv.slice(2).join(' ').trim();
@@ -7,7 +7,7 @@ if (text.length === 0) {
   process.exit(1);
 }
 
-const config = await loadConfig(process.env.TIDEPOOL_CONFIG ?? 'config/tidepool.json');
+const { config } = await bootstrapFromEnv();
 const owner = config.ownerIds[0];
 if (owner === undefined) {
   console.error('未配置 ownerIds');

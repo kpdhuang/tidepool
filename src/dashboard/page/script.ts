@@ -62,7 +62,9 @@ export const SCRIPT = `(function () {
     return d.toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
   function stat(k, v, s) {
-    return '<div class="stat"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(s) + '</div></div>';
+    var value = String(v);
+    var cls = value.length >= 7 ? 'v long' : 'v';
+    return '<div class="stat"><div class="k">' + esc(k) + '</div><div class="' + cls + '">' + esc(v) + '</div><div class="s">' + esc(s) + '</div></div>';
   }
   function pill(text, state) {
     return '<span class="pill ' + esc(state || '') + '"><span class="d"></span>' + esc(text) + '</span>';
@@ -173,6 +175,32 @@ export const SCRIPT = `(function () {
   function sendText(text, input) {
     if (!text) return;
     var placeholder = input.getAttribute('placeholder');
+    var local = $('chatLocal') && $('chatLocal').checked;
+    if (local) {
+      showSpeech('正在想…', true, 60000);
+      fetch('/api/local-chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-requested-with': 'tidepool-local-chat' },
+        body: JSON.stringify({ text: text })
+      }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          if (res.body && res.body.ok) {
+            input.value = '';
+            showSpeech('');
+            renderLocalChat(true);
+          } else {
+            showSpeech('试聊失败');
+            input.placeholder = '试聊失败：' + ((res.body && res.body.error) || '未知错误');
+            setTimeout(function () { input.placeholder = placeholder; }, 3000);
+          }
+        })
+        .catch(function () {
+          showSpeech('试聊失败：连不上后端');
+          input.placeholder = '试聊失败：连不上后端';
+          setTimeout(function () { input.placeholder = placeholder; }, 3000);
+        });
+      return;
+    }
     fetch('/api/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -226,14 +254,52 @@ export const SCRIPT = `(function () {
     }, 6000);
   }
 
+  var localTypeTimer = null;
+  function typeInto(node, text, feed) {
+    node.textContent = '';
+    var i = 0;
+    if (localTypeTimer) clearInterval(localTypeTimer);
+    localTypeTimer = setInterval(function () {
+      i += 1;
+      node.textContent = text.slice(0, i);
+      if (feed) feed.scrollTop = feed.scrollHeight;
+      if (i >= text.length) { clearInterval(localTypeTimer); localTypeTimer = null; }
+    }, 55);
+  }
+  function renderLocalChat(animateLast) {
+    fetch('/api/local-chat/history', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        var feed = $('qqfeed');
+        if (!feed) return;
+        var list = (res && res.items) || [];
+        if (list.length === 0) {
+          feed.innerHTML = '<div class="hint">本地试聊：还没有记录，说一句试试</div>';
+          return;
+        }
+        feed.innerHTML = list.map(function (m, i) {
+          return '<div class="msg ' + (m.from === 'owner' ? 'owner' : 'fish') + '" data-i="' + i + '">' +
+            '<span class="who">' + (m.from === 'owner' ? '你（本地）' : '她') + '</span>' +
+            '<span class="body">' + esc(m.text) + '</span></div>';
+        }).join('');
+        feed.scrollTop = feed.scrollHeight;
+        if (animateLast === true) {
+          var last = list[list.length - 1];
+          var body = feed.querySelector('[data-i="' + (list.length - 1) + '"] .body');
+          if (body && last && last.from === 'fish') typeInto(body, last.text, feed);
+        }
+      })
+      .catch(function () {});
+  }
+
   function renderQq(qq) {
     var status = $('qqstatus');
-    if (qq == null) {
-      if (status) status.textContent = '未连接';
-      $('qqfeed').innerHTML = '<div class="msg fish">还没连上 QQ</div>';
+    if (qq == null || qq.connected !== true) {
+      if (status) status.textContent = '离线';
+      $('qqfeed').innerHTML = '<div class="hint">QQ 登录暂停中，可以先勾选上面的「本地试聊」</div>';
       return;
     }
-    if (status) status.textContent = qq.connected ? '在线' : '离线';
+    if (status) status.textContent = '在线';
     var list = (qq.messages || []).slice(-14);
     if (list.length === 0) list = [{ from: 'fish', text: '还没聊过，说句话试试？' }];
     $('qqfeed').innerHTML = list.map(function (m) {
@@ -263,7 +329,9 @@ export const SCRIPT = `(function () {
   function render(data) {
     var t = data.today;
     LAST = data;
-    renderQq(data.qq);
+    if ($('chatLocal') && $('chatLocal').checked) renderLocalChat();
+    else renderQq(data.qq);
+    updateQqBanner(data.qq);
     if ($('quick')) {
       $('quick').innerHTML = '<span>今日 ' + money(t.costCny) + '</span>' +
         '<span>回复 ' + num(t.turns) + '</span>' +
@@ -276,7 +344,7 @@ export const SCRIPT = `(function () {
     if (KIOSK) {
       var healthOk = data.health == null ? '—' : (data.health.ok ? '全绿' : '异常');
       $('chips').innerHTML = '<span>健康 <b>' + esc(healthOk) + '</b></span>' +
-        '<span>B站 <b>' + num(data.interests.sentToday) + '/2</b></span>' +
+        '<span>B站推送 <b>' + num(data.interests.sentToday) + '/2</b></span>' +
         '<span>定时 <b>' + num(data.timers.length) + '</b></span>' +
         '<span>QQ <b>' + num(data.services.qqConnections) + '</b></span>';
     }
@@ -403,6 +471,126 @@ export const SCRIPT = `(function () {
     });
   }
 
+  function renderRisk(risk) {
+    var box = $('risk');
+    if (!box || !risk) return;
+    var ok = !risk.paused;
+    var html = '<div class="row"><span class="' + (ok ? 'ok' : 'warn') + '">' + (ok ? '正常' : '暂停') + '</span><span class="muted small">' + esc(risk.pausedReason || '') + '</span></div>' +
+      '<div class="row"><span>今日发送</span><span class="num">' + num(risk.sentToday) + ' / ' + num(risk.dailyCap) + '</span></div>' +
+      '<div class="row"><span>近 1 小时重连</span><span class="num">' + num(risk.reconnectsLastHour) + '</span></div>' +
+      '<div class="row"><span>失败计数</span><span class="num">' + num(risk.failures) + (risk.coolMinutes > 0 ? '（冷却 ' + risk.coolMinutes + ' 分钟）' : '') + '</span></div>';
+    box.innerHTML = html;
+  }
+
+  function termOpen() {
+    var modal = $('termModal');
+    if (!modal) return;
+    modal.hidden = false;
+    var input = $('termCmd');
+    if (input) input.focus();
+  }
+  function termRun() {
+    var input = $('termCmd');
+    var out = $('termOut');
+    if (!input || !out) return;
+    var cmd = input.value.trim();
+    if (cmd.length === 0) return;
+    setHint('termHint', '运行中…');
+    out.textContent = '$ ' + cmd + '\\n';
+    fetch('/api/exec', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-requested-with': 'tidepool-terminal' },
+      body: JSON.stringify({ cmd: cmd })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      var text = (res.stdout || '') + (res.stderr || '');
+      out.textContent += (text.length > 0 ? text : '(无输出)') + '\\n';
+      setHint('termHint', res.ok ? ('完成 ' + res.ms + 'ms') : ('失败 ' + res.ms + 'ms'));
+      out.scrollTop = out.scrollHeight;
+    }).catch(function (err) {
+      out.textContent += '请求失败: ' + err.message + '\\n';
+      setHint('termHint', '请求失败');
+    });
+  }
+  var deviceTokenCache = '';
+  function renderDevice(res) {
+    var status = $('deviceStatus');
+    var messages = $('deviceMessages');
+    if (!status || !messages) return;
+    if (!res || !res.ok) { status.textContent = '读取失败'; return; }
+    deviceTokenCache = res.token || '';
+    $('deviceToken').value = deviceTokenCache;
+    status.textContent = '在线：' + (res.status.online ? '是' : '否') +
+      (res.status.pausedReason ? '（' + res.status.pausedReason + '）' : '') +
+      ' · 今日发送 ' + res.status.todaySent;
+    messages.textContent = (res.messages || []).map(function (m) {
+      return (m.from === 'fish' ? '她' : '主人') + '：' + m.text;
+    }).join('\\n') || '（还没有消息）';
+  }
+  function deviceOpen() {
+    var modal = $('deviceModal');
+    if (!modal) return;
+    modal.hidden = false;
+    fetch('/api/device/panel', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(renderDevice)
+      .catch(function () { $('deviceStatus').textContent = '读取失败'; });
+  }
+  function deviceSend() {
+    var input = $('deviceText');
+    if (!input) return;
+    var text = input.value.trim();
+    if (!text || !deviceTokenCache) return;
+    $('deviceHint').textContent = '发送中…';
+    fetch('/api/device/say', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-device-token': deviceTokenCache },
+      body: JSON.stringify({ text: text })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      $('deviceHint').textContent = res.ok ? '已送达她' : ('失败：' + (res.error || ''));
+      input.value = '';
+    }).catch(function () { $('deviceHint').textContent = '请求失败'; });
+  }
+  if ($('deviceBtn')) $('deviceBtn').addEventListener('click', deviceOpen);
+  if ($('deviceClose')) $('deviceClose').addEventListener('click', function () { $('deviceModal').hidden = true; });
+  if ($('deviceSend')) $('deviceSend').addEventListener('click', deviceSend);
+
+  function dshOpen() {
+    // 先同步开一个空白页，避免异步 fetch 之后被弹窗拦截
+    var win = window.open('about:blank', '_blank');
+    showSpeech('正在打开 DSH…', true, 8000);
+    fetch('/api/dsh/url', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (!res || !res.ok) {
+          if (win) win.close();
+          showSpeech('没找到 DSH 地址');
+          return;
+        }
+        var local = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+        var url = local ? res.url : (res.remoteUrl || res.url);
+        if (!url) {
+          if (win) win.close();
+          showSpeech('DSH 地址为空');
+          return;
+        }
+        // 从手机切入远程 DSH 时，自动断掉本机会话，保证只有一个在跑
+        if (!local) {
+          fetch('/api/dsh/detach-local', { method: 'POST', headers: { 'x-requested-with': 'tidepool-dsh' } }).catch(function () {});
+        }
+        if (win) win.location.href = url;
+        else location.href = url;
+      })
+      .catch(function () {
+        if (win) win.close();
+        showSpeech('DSH 地址读取失败');
+      });
+  }
+  if ($('dshBtn')) $('dshBtn').addEventListener('click', dshOpen);
+  if ($('termBtn')) $('termBtn').addEventListener('click', termOpen);
+  if ($('termClose')) $('termClose').addEventListener('click', function () { $('termModal').hidden = true; });
+  if ($('termRun')) $('termRun').addEventListener('click', termRun);
+  if ($('termCmd')) $('termCmd').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); termRun(); } });
+
   function load() {
     fetch('/api/summary', { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
@@ -411,6 +599,10 @@ export const SCRIPT = `(function () {
         $('updated').textContent = '连接失败：' + err.message;
         $('live').className = 'dot off';
       });
+    fetch('/api/risk', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(renderRisk)
+      .catch(function () {});
     fetch('/api/why?limit=40', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(renderTimeline)
@@ -499,6 +691,10 @@ export const SCRIPT = `(function () {
   if ($('chatForm')) $('chatForm').addEventListener('submit', function (e) {
     e.preventDefault();
     sendText($('chatInput').value.trim(), $('chatInput'));
+  });
+  if ($('chatLocal')) $('chatLocal').addEventListener('change', function () {
+    if (this.checked) renderLocalChat();
+    else load();
   });
   if (KIOSK) {
     $('sizetoggle').addEventListener('click', function () {
@@ -623,6 +819,18 @@ export const SCRIPT = `(function () {
       }
     }).catch(function () { setHint('setQqLoginState', '打开失败'); });
   });
+  function refreshQr() {
+    postJson('/api/admin/action', { action: 'qq-qr' }).then(function () {
+      var img = $('setQr');
+      if (img) {
+        img.hidden = false;
+        img.src = '/api/qq/qr.png?t=' + Date.now();
+      }
+      setHint('setQqLoginState', '二维码已刷新，用手机 QQ 扫');
+    }).catch(function () { setHint('setQqLoginState', '二维码获取失败'); });
+  }
+  if ($('setQqQr')) $('setQqQr').addEventListener('click', refreshQr);
+  if ($('setQqLogin')) $('setQqLogin').addEventListener('click', refreshQr);
   if ($('memoryExpand')) $('memoryExpand').addEventListener('click', function () {
     if (memoryOpen) {
       memoryOpen = false;
@@ -667,6 +875,42 @@ export const SCRIPT = `(function () {
       postJson('/api/volume', { volume: Number(this.value) }).catch(function () {});
     });
   }
+  var qqDownSince = 0;
+  var loginNeeded = false;
+  function updateQqBanner(qq) {
+    var banner = $('qqBanner');
+    if (!banner) return;
+    if (loginNeeded) { banner.hidden = false; return; }
+    if (qq && qq.connected !== false) {
+      qqDownSince = 0;
+      banner.hidden = true;
+      return;
+    }
+    if (!qqDownSince) qqDownSince = Date.now();
+    if (Date.now() - qqDownSince > 20000) banner.hidden = false;
+  }
+  function pollLoginNeeded() {
+    fetch('/api/qq/status').then(function (r) { return r.json(); }).then(function (data) {
+      loginNeeded = !!(data && data.loginNeeded);
+      var banner = $('qqBanner');
+      if (!banner) return;
+      if (data && data.risk) {
+        banner.textContent = 'QQ 账号被风控 · 需手机 QQ 验证后恢复';
+        banner.hidden = false;
+      } else if (loginNeeded) {
+        banner.textContent = 'QQ 掉登录了 · 点这里扫码';
+        banner.hidden = false;
+      } else if (qqDownSince === 0) {
+        banner.hidden = true;
+      }
+    }).catch(function () {});
+  }
+  if ($('qqBanner')) $('qqBanner').addEventListener('click', function () {
+    openSettings();
+    refreshQr();
+  });
+  setInterval(pollLoginNeeded, 10000);
+  pollLoginNeeded();
   if ($('settingsModal')) $('settingsModal').hidden = true;
   load();
   setInterval(load, refreshMs);

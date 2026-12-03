@@ -1,17 +1,50 @@
 import { readFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 
-const LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
-const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
-
-/** Host 必须是本机，挡 DNS rebinding。 */
-export function isLocalHost(header: string | undefined): boolean {
-  return header !== undefined && LOCAL_HOST.test(header);
+function bareHost(value: string): string {
+  return value.toLowerCase().trim().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
 }
 
-/** Origin 缺省可以（同源导航），给了就必须是本机。 */
+function extraHosts(): string[] {
+  return (process.env.TIDEPOOL_DASHBOARD_HOSTS ?? '')
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter((item) => item.length > 0);
+}
+
+/** 允许的本机/私有网络主机名：localhost、本机名、Tailnet（*.ts.net / 100.x）、额外配置。 */
+export function isAllowedHostName(name: string): boolean {
+  const host = bareHost(name);
+  if (host === '127.0.0.1' || host === 'localhost' || host === '::1') return true;
+  if (host === hostname().toLowerCase()) return true;
+  if (host.endsWith('.ts.net')) return true;
+  if (/^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  // 私有局域网（热点/家用 WiFi）
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  return extraHosts().includes(host);
+}
+
+/** Host 必须是本机/私有网络，挡 DNS rebinding。 */
+export function isLocalHost(header: string | undefined): boolean {
+  return header !== undefined && isAllowedHostName(header);
+}
+
+/**
+ * Origin 给了就必须是本机/私有网络；没给（curl、ESP32、测试）放行。
+ * 跨站浏览器 POST 一定带 Origin，会被挡；不带 Origin 的都是本机脚本/固件，
+ * 它们已经受 Host 白名单和敏感接口的自定义头/token 保护。
+ */
 export function isLocalOrigin(header: string | undefined): boolean {
-  return header === undefined || LOCAL_ORIGIN.test(header);
+  if (header === undefined) return true;
+  try {
+    const url = new URL(header);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && isAllowedHostName(url.hostname);
+  } catch {
+    return false;
+  }
 }
 
 const chatHits = new Map<string, number[]>();

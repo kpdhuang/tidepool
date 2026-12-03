@@ -25,7 +25,8 @@ function record(id: string, kind: MemoryKind, text: string): MemoryRecord {
 test('群记忆：写入群文件，事实提升到总记忆，其他群可见', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'tidepool-router-'));
   const global = new JsonStorage(join(dir, 'memory.json'));
-  const router = new MemoryRouter({ global, groupDir: join(dir, 'groups') });
+  const router = new MemoryRouter({
+  openStore: (file) => new JsonStorage(file), global, groupDir: join(dir, 'groups') });
 
   await router.append('g1', record('m1', 'episode', '群里说晚上打嘎啦嘛'));
   await router.append('g1', record('m2', 'fact', '嘎啦嘛是一个游戏'));

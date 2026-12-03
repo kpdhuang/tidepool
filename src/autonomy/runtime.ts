@@ -43,3 +43,5 @@ export function createAutonomyRunner(
       audit,
     });
 }
+
+export type AutonomyRunner = ReturnType<typeof createAutonomyRunner>;
