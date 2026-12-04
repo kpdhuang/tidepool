@@ -17,7 +17,7 @@
 
 **它不是**：不是模型、不是框架、不是 SaaS。识图、语音、ASR、模型都是可替换的上游（见 [THIRD-PARTY.md](THIRD-PARTY.md)）。
 
-**状态**：v0.2.0 alpha，一个人验证过，接口可能变（见 [STATUS.md](STATUS.md)）。
+**状态**：v0.2.1 alpha，一个人验证过，接口可能变（见 [STATUS.md](STATUS.md)）。
 
 ## 为什么开源，定位是什么
 
@@ -176,7 +176,7 @@ sudo scripts/night-quiet.sh off      # 立刻恢复
 ## 三分钟安装（文件包）
 
 ```bash
-tar xf tidepool-*.tar.gz && cd tidepool-0.2.0
+tar xf tidepool-*.tar.gz && cd tidepool-0.2.1
 scripts/setup.sh        # 填：她的名字、主人 QQ、机器人 QQ、群、NapCat token、模型 key
 scripts/install.sh      # 依赖 → 构建 → 安装 systemd → 自检
 ```

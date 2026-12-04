@@ -1,22 +1,21 @@
-# Tidepool v0.2.0
+# Tidepool v0.2.1
 
 给 AI 一个群友的分寸感——跑在便宜 Linux 小主机上的 QQ 群友。
 
-> v0.1.0 是早期 alpha，行为比较粗糙，不推荐继续使用。v0.2.0 是当前推荐版本。
+> v0.1.0 是早期 alpha；v0.2.0 是第一个稳定版；v0.2.1 修复 kiosk 与 root 脚本问题，推荐使用。
 
-## 亮点
+## 本版修复
 
-- **私聊像正常对话**：私聊和群聊完全隔离；首条 0.2–0.8 秒回，长回复按句隔几秒发
-- **群聊有始有终**：被 @ 后跟同一话题 5 分钟 / 最多 8 轮，聊完自然收尾，不会突然消失
-- **记忆会学**：主人说过的偏好/事实当场记住；每天把对话碎片提炼成长期记忆
-- **参数会自己调**：每周根据「说完有没有人接」自动微调跟话概率，改动可回滚
-- **风控硬化**：非白名单群/陌生人入口直接屏蔽；发送失败重试；失败退避与自动暂停
+- 屏幕有 HDMI 信号时 `kiosk.py` 回调参数错误导致白屏
+- HDMI 断开时 sway 崩溃循环；现在会等待屏幕接上再启动
+- 运行时配置外置到 `/etc/tidepool/`，公开仓库保持白纸
+- root 下运行的维护脚本能正确找到仓库路径
 
 ## 安装
 
 ```bash
-tar xf tidepool-0.2.0.tar.gz && cd tidepool-0.2.0
-scripts/setup.sh      # 填她的名字、主人 QQ、机器人 QQ、群、模型 key
+tar xf tidepool-0.2.1.tar.gz && cd tidepool-0.2.1
+scripts/setup.sh      # 主人 QQ、机器人 QQ、群、NapCat token、DeepSeek key
 scripts/install.sh    # 依赖 → 构建 → systemd → 自检
 ```
 

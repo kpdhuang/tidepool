@@ -1,5 +1,23 @@
 # 更新日志
 
+## v0.2.1 — 2026-12-04
+
+稳定性修复，不改行为参数。
+
+### 修复
+
+- kiosk：`size-allocate` 回调参数写错，屏幕有信号时会 Traceback
+- kiosk：HDMI 未连接时 sway 崩溃循环 → 启动器先等 HDMI，插上自动起
+- kiosk：运行时 sway 配置移到 `/etc/tidepool/sway-kiosk.conf`，仓库保持白纸
+- 脚本：`TIDEPOOL_ROOT` 改为按脚本位置推导，root 下运行 `net-heal` / `admin-helper` 不再找不到仓库
+- 安装脚本同步以上变更
+
+### 验证
+
+- 369 个测试通过
+- CI 隐私检查 0 命中
+- doctor 15/15
+
 ## v0.2.0 — 2026-12-03
 
 这一版从「能聊」修到「像正常对话」，并补上记忆学习和自优化闭环。
