@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 从暂停恢复：只重新打开暂停时记录过的定时器；扫码登录仍需人工完成。
 set -u
 ROOT=$TIDEPOOL_ROOT

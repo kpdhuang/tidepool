@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 自部署：测试 → 快照提交 → 重启 → 健康检查；失败回滚到部署前提交。
 set -euo pipefail
 cd $TIDEPOOL_ROOT

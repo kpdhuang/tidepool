@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 一次性小时自检：完成标记存在才运行；22:00 自动停。不是常态任务。
 set -u
 cd $TIDEPOOL_ROOT || exit 0

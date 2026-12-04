@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 set -euo pipefail
 ROOT=$TIDEPOOL_ROOT
 DEST=$HOME/backups/tidepool

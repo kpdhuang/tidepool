@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 可重现安装：依赖 → 构建 → 配置 → systemd → 自检。
 # 幂等：重复跑只会补缺；--dry-run 只打印要做什么。
 set -euo pipefail

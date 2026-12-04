@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 首次配置向导：问清主人/机器人/群/接口，生成 config/tidepool.json 和 .env。
 # 可以交互，也可以全用参数（CI/自动化）：--owner 123 --bot 456 --groups 1,2 --key sk-xxx --yes
 set -euo pipefail

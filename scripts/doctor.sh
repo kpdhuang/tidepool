@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 自检：配置、依赖、端口、服务、QQ 连接。只读，不改任何东西。
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1

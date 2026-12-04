@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 特权运维小助手：只处理 data/admin-request.json 里白名单动作，结果写 data/admin-result.json。
 # 由 tidepool-admin.path 触发，以 root 运行；不监听端口。
 set -u

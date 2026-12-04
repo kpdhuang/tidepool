@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 账号风控期：停掉 QQ 登录与所有发消息的定时器，保留仪表盘。
 # 恢复：scripts/resume-qq.sh，然后扫码登录。
 set -u

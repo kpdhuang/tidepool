@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # WiFi 兜底（安全版）：
 #   1. 只有「真的没网」才动手：HTTP 204 为主、ICMP 只作兜底（其他网络限 ICMP 时会误判）
 #   2. 只有目标 SSID「扫描可见」才切，不再往不在附近的 备用热点 热点上撞

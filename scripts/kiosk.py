@@ -134,12 +134,12 @@ def main() -> int:
         webview.reload()
         return True
 
-    def log_size(window: Gtk.Window, _allocation: object) -> None:
+    def log_size(_widget: object, _allocation: object) -> None:
         debug(f"window {window.get_allocated_width()}x{window.get_allocated_height()} scale={window.get_scale_factor()}")
 
     view.connect("load-changed", log_load)
     view.connect("load-failed", retry)
-    view.connect("size-allocate", log_size, window)
+    view.connect("size-allocate", log_size)
     window.connect("realize", hide_cursor)
     window.connect("destroy", Gtk.main_quit)
 

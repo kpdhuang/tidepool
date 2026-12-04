@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 多热点优先：家里WiFi(20) > 备用热点(10) > 其他网络(1)。
 # 依赖：wpa_supplicant / wpa_cli（netplan 的 networkd 后端已带）。
 set -u

@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 set -euo pipefail
 ARCHIVE=${1:?用法: restore-backup.sh <archive> [--apply]}
 APPLY=${2:-}

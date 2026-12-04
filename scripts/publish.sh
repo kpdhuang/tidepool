@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 发布助手：默认只打印命令（dry-run），--prepare <目录> 会在本地建好 git 仓库等你推。
 set -euo pipefail
 cd "$(dirname "$0")/.."

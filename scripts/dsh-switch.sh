@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # DSH 会话切换：同一时间只留一边，切走的那边自动断。
 # 用法：scripts/dsh-switch.sh phone|local|status
 set -u

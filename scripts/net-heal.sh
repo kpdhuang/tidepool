@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 网络/QQ 桥自愈：
 # 1) 3001 没监听 → 重启 NapCat
 # 2) tidepool 没跑 → 重启 tidepool

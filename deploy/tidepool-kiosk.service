@@ -15,7 +15,8 @@ Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=KIOSK_URL=http://127.0.0.1:8090/?kiosk=1
 Environment=KIOSK_IDLE_SECONDS=86400
 Environment=WEBKIT_DISABLE_DMABUF_RENDERER=1
-ExecStart=/usr/bin/sway --config @INSTALL_DIR@/deploy/sway-kiosk.conf
+Environment=KIOSK_SWAY_CONFIG=/etc/tidepool/sway-kiosk.conf
+ExecStart=@INSTALL_DIR@/scripts/kiosk-launch.sh
 Restart=always
 RestartSec=3
 

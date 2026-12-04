@@ -1,5 +1,5 @@
 #!/bin/bash
-TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$HOME/tidepool}"
+TIDEPOOL_ROOT="${TIDEPOOL_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 # 夜间静音：CPU 压到最低 P-state、关 boost、GPU 降档；白天恢复。
 # 用法: night-quiet.sh auto|on|off|status
 set -uo pipefail
