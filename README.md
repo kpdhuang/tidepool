@@ -19,7 +19,7 @@
 
 **它不是**：不是模型、不是框架、不是 SaaS。识图、语音、ASR、模型都是可替换的上游（见 [THIRD-PARTY.md](THIRD-PARTY.md)）。
 
-**状态**：v0.3.1-dev，alpha。一个人验证过，只在自家硬件上跑过；接口和配置都还会变（见 [STATUS.md](STATUS.md)）。
+**状态**：v0.3.1，alpha。一个人验证过，只在自家硬件上跑过；接口和配置都还会变（见 [STATUS.md](STATUS.md)）。
 
 ## 为什么开源，定位是什么
 
