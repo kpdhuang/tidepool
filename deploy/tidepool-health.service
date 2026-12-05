@@ -1,0 +1,8 @@
+[Unit]
+Description=Tidepool night watch (network + QQ health)
+After=network.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=@HOME@/health/health-check.sh

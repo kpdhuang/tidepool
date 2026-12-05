@@ -1,0 +1,10 @@
+[Unit]
+Description=Check WiFi and fail over every 2 minutes
+
+[Timer]
+OnBootSec=90
+OnUnitActiveSec=120
+RandomizedDelaySec=15
+
+[Install]
+WantedBy=timers.target

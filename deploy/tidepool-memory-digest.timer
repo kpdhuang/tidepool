@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily memory digest at 08:25
+
+[Timer]
+OnCalendar=*-*-* 08:25:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

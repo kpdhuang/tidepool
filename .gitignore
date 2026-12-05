@@ -1,0 +1,15 @@
+node_modules/
+dist/
+data/
+*.log
+.env
+.DS_Store
+config/tidepool.json
+.env
+
+assets/companion/custom.*
+assets/companion/upload.json
+release/
+
+# 自优化覆盖层（机器写，可回滚）
+config/tuning.json
