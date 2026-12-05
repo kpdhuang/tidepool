@@ -9,7 +9,7 @@
   先装没看见、再承认看见会更刻意。顺带修掉：原 late-worker 把别人的私聊内容补发给了主人。
 - 下班补回改措辞：defer-worker 说「现在有空了/刚忙完」，不再假装「刚看到」。
 - 待办：README 与 package.json 的定位收拢回「群友的分寸感」，把多平台/身体明确标成同一治理下的延伸。
-- 新增 [docs/ROADMAP-v1.md](docs/ROADMAP-v1.md)：v1.0 走「社交判断层」，把沉默做成可解释、可回放、可评测的一等公民。
+- 新增 [docs/ROADMAP-v1.md](docs/ROADMAP-v1.md)：社交判断层在 **v0.5.0** 落地；v1.0.0 留给稳定承诺（API/配置/事件字段冻结）。
 - **M4 文档/定位收拢**：README 顶部补「一句话」并把通道/身体明确为同一治理下的实验性延伸；
   package.json 描述同步；新增 [docs/DECISION.md](docs/DECISION.md)（判断模型规范）；新增定位/文档回归测试（479 个测试）。
 - **实验入口收敛**：Telegram、身体/仿真统一标 experimental（README/STATUS/CHANNELS/INTENT-BODY/仪表盘标题/启动日志），

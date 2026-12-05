@@ -20,3 +20,16 @@ test('判断模型文档存在且覆盖核心约定', async () => {
   }
   assert.match(text, /ignore \/ defer \/ leave/);
 });
+
+test('版本叙事：v0.5.0 是判断层首版，v1.0.0 是稳定承诺', async () => {
+  const readme = await readFile('README.md', 'utf8');
+  const status = await readFile('STATUS.md', 'utf8');
+  const roadmap = await readFile('docs/ROADMAP-v1.md', 'utf8');
+  assert.match(readme, /v0\.5\.0/);
+  assert.match(readme, /v1\.0\.0/);
+  assert.match(status, /v0\.5\.0 已发布/);
+  assert.doesNotMatch(status, /未发布改动/);
+  assert.match(roadmap, /v0\.5\.0/);
+  assert.match(roadmap, /v1\.0\.0/);
+  assert.match(roadmap, /稳定承诺/);
+});
