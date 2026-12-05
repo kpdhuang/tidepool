@@ -1,15 +1,26 @@
 #!/bin/bash
-# CI 隐私闸门：只扫 git 跟踪的文件（node_modules/dist 不算）。
+# 隐私闸门：默认扫 git 跟踪的文件；传一个目录参数时扫那个目录（打包后二次校验）。
+# 用法：scripts/privacy-check.sh [目录]
 set -u
 cd "$(dirname "$0")/.."
+TARGET="${1:-}"
 bad=0
 
-if git grep -IIn -E '/home/[a-z][a-z0-9_-]*/' -- . ':!scripts/privacy-check.sh' | head -5 | grep .; then
+# 两个模式共用一套规则，避免打包校验和 CI 校验各写一遍
+scan() {
+  if [ -n "$TARGET" ]; then
+    grep -rIInE "$1" "$TARGET" --exclude=privacy-check.sh 2>/dev/null
+  else
+    git grep -IInE "$1" -- . ':!scripts/privacy-check.sh' 2>/dev/null
+  fi
+}
+
+if scan '/home/[a-z][a-z0-9_-]*/' | head -5 | grep .; then
   echo "发现本机绝对路径" >&2
   bad=1
 fi
 
-if git grep -IInE '\b[1-9][0-9]{9}\b' -- . ':!scripts/privacy-check.sh' \
+if scan '\b[1-9][0-9]{9}\b' \
   | python3 -c '
 import re, sys
 bad = []
@@ -30,14 +41,21 @@ else
   bad=1
 fi
 
-if git grep -lI -E 'BEGIN (RSA |OPENSSH |EC |)PRIVATE KEY' -- . | head -3 | grep .; then
+if scan 'BEGIN (RSA |OPENSSH |EC |)PRIVATE KEY' | head -3 | grep .; then
   echo "发现私钥" >&2
   bad=1
 fi
 
-if git ls-files | grep -qE '(^|/)\.env$'; then
-  echo "发现 .env 被跟踪" >&2
-  bad=1
+if [ -n "$TARGET" ]; then
+  if find "$TARGET" -name '.env' -o -name 'tidepool.json' | grep -q .; then
+    echo "发现 .env / 真实配置被打进包里" >&2
+    bad=1
+  fi
+else
+  if git ls-files | grep -qE '(^|/)\.env$'; then
+    echo "发现 .env 被跟踪" >&2
+    bad=1
+  fi
 fi
 
 [ "$bad" = 0 ] && echo "隐私检查通过"

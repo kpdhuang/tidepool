@@ -62,11 +62,17 @@ QQ ⇄ NapCat(OneBot v11) ⇄ tidepool ── 策略层（该不该说 / 记什�
 
 ## 手机访问（Tailscale）
 
-手机连上 Tailscale 后，打开仪表盘 `http://tailnet.example.ts.net:8090`，右上角 **D** 按钮会直接打开一个只绑 tailnet 的 DSH 实例（`dsh-remote`，39350），可以在手机上让 DSH 改代码；本机/屏幕上点 D 仍然开本地 DSH。
+手机连上 Tailscale 后，打开仪表盘 `http://tailnet.example.ts.net:8090`。右上角 **D** 按钮指向**同一个** `dsh web` 进程：
+
+- 本机 / 屏幕：`http://127.0.0.1:39349/?token=…`
+- 手机：`https://tailnet.example.ts.net:8443/?token=…`（`tailscale serve` 反代同一个 39349）
+
+两边进的是同一份会话，不会再出现「当前会话已被占用，可能是其他正在运行的 DSH…」——那条提示只会在两个 `dsh web` 进程同时抢同一个 `session.lock` 时出现，所以也不要再手动起第二份。
 
 ```bash
 sudo tailscale up --ssh --hostname 本机
 sudo tailscale serve --bg --http=8090 8090
+sudo tailscale serve --bg --https=8443 http://127.0.0.1:39349   # D 按钮的手机入口
 ```
 
 手机装 Tailscale、登录同一账号后：

@@ -1,6 +1,6 @@
 {
   "name": "tidepool",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Tidepool — a cost-aware personal AI assistant chassis for aging Linux hardware.",
@@ -25,10 +25,20 @@
     "chat": "node dist/src/cli/local-chat.js",
     "outcomes": "node dist/src/cli/outcomes.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "robot": "npm run build && node dist/src/cli/robot.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "typescript": "^5.6.0"
-  }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kpdhuang/tidepool.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kpdhuang/tidepool/issues"
+  },
+  "homepage": "https://github.com/kpdhuang/tidepool#readme"
 }
