@@ -52,6 +52,7 @@ const REASONS: Record<string, ReasonText> = {
   'chat-gap': { label: '离上一句太近', why: '同一会话的发车间隔没到' },
   'min-gap': { label: '最小间隔', why: '全局最小间隔没到' },
   'send-failed': { label: '发送失败', why: '协议端返回失败' },
+  superseded: { label: '被新消息打断', why: '你发了新的，旧的回复就不说了' },
 };
 
 const ACTIVITY: Record<ActivityLevel, string> = {

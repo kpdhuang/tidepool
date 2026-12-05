@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isOwner, type PolicyConfig } from '../core/policy.js';
 import type { Message } from '../core/types.js';
-import type { SpeakerService } from '../adapters/speaker/piper.js';
+import type { SpeakerPort } from '../ports/speaker.js';
 import type { StickerPipeline } from '../stickers/pipeline.js';
 import type { TransportPort } from '../ports/transport.js';
 import { jitterMs, readDelayMs, segmentGapMs, splitReply, typingDelayMs } from './humanizer.js';
@@ -15,7 +15,7 @@ export interface DeliverDeps {
   /** 拟人投递：长回复拆段 + 打字间隔（测试可关） */
   humanize?: boolean;
   stickers?: StickerPipeline;
-  speaker?: SpeakerService;
+  speaker?: SpeakerPort;
   /** 每发出一条就回调一次，让 Agent 记进短期上下文 */
   onSent?: (text: string) => void;
   /** 发送治理：限速/去重/风控暂停；不传则不限 */
@@ -30,6 +30,41 @@ export interface DeliverDeps {
   segmentGapMs?: [number, number];
   /** 主人对话：绕过软限速（突发/每小时/去重），但风控暂停仍然生效 */
   bypassSoftCaps?: boolean;
+  /** gate 最多等多久；超时就按当前状态处理（避免长时间阻塞消息队列） */
+  maxWaitMs?: number;
+  /** 同会话来了新消息时返回 true：停止剩余分段，把位置让给新消息 */
+  shouldAbort?: () => boolean;
+  /** 显示 / 取消「正在输入」；由调用方决定怎么实现（QQ 只支持私聊） */
+  typing?: (on: boolean) => void;
+}
+
+/**
+ * 边「打字」边等。短于 400ms 的间隔不值得闪一下输入状态，
+ * 反而像抽搐——真人不会为了回一个字先亮一下。
+ */
+async function sleepTyping(ms: number, deps: DeliverDeps): Promise<boolean> {
+  if (deps.humanize !== true || ms < 400 || deps.typing === undefined) {
+    return sleepUnlessAborted(ms, deps.shouldAbort);
+  }
+  deps.typing(true);
+  try {
+    return await sleepUnlessAborted(ms, deps.shouldAbort);
+  } finally {
+    deps.typing(false);
+  }
+}
+
+/** 可中断的等待：每 100ms 检查一次是否已经过时。 */
+async function sleepUnlessAborted(ms: number, shouldAbort?: () => boolean): Promise<boolean> {
+  if (ms <= 0) return shouldAbort?.() !== true;
+  let waited = 0;
+  while (waited < ms) {
+    if (shouldAbort?.() === true) return false;
+    const chunk = Math.min(100, ms - waited);
+    await sleep(chunk);
+    waited += chunk;
+  }
+  return shouldAbort?.() !== true;
 }
 
 /**
@@ -47,12 +82,14 @@ export async function deliverReply(
   }
 
   if (deps.humanize === true && (deps.initialDelayMs ?? 0) > 0) {
-    await sleep(Math.min(deps.initialDelayMs ?? 0, 600_000));
+    const waited = await sleepUnlessAborted(Math.min(deps.initialDelayMs ?? 0, 600_000), deps.shouldAbort);
+    if (!waited) return false;
   }
   const styled = deps.humanize === true ? shortenReply(humanizeReply(replyText)) : replyText;
   const segments = deps.humanize === true ? splitReply(styled) : [replyText];
   let sent = false;
   for (let index = 0; index < segments.length; index += 1) {
+    if (deps.shouldAbort?.() === true) break;
     const text = segments[index] ?? '';
     if (text.length === 0) continue;
     const flags = {
@@ -65,6 +102,7 @@ export async function deliverReply(
       !(await deps.governor.gate(message.chatType, message.chatId, text, flags, {
         ...(deps.gapMs !== undefined ? { gapMs: deps.gapMs } : {}),
         ...(deps.bypassSoftCaps === true ? { bypassSoftCaps: true } : {}),
+        ...(deps.maxWaitMs !== undefined ? { maxWaitMs: deps.maxWaitMs } : {}),
       }))
     ) {
       if (!sent) return false;
@@ -78,7 +116,8 @@ export async function deliverReply(
           : deps.fastMode === true
             ? 250 + Math.random() * 500
             : segmentGapMs();
-      await sleep(jitterMs(base));
+      const ok = await sleepTyping(jitterMs(base), deps);
+      if (!ok) break;
     }
     let sendError: unknown;
     for (let attempt = 0; attempt < 2; attempt += 1) {

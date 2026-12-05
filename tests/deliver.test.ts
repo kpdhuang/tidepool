@@ -119,3 +119,64 @@ test('分段和表情算同一条回复的 burst，不触发会话冷却', async
   assert.equal(calls[2]?.flags.burst, true);
   assert.equal(calls[2]?.flags.hasImage, true);
 });
+
+test('等待首条延迟时被新消息打断：不发送', async () => {
+  const sent: OutgoingMessage[] = [];
+  const delivered = await deliverReply(
+    {
+      transport: transport(sent),
+      identity,
+      humanize: true,
+      initialDelayMs: 5_000,
+      shouldAbort: () => true,
+    },
+    message(),
+    '嗯',
+    '',
+  );
+  assert.equal(delivered, false);
+  assert.equal(sent.length, 0);
+});
+
+test('分段投递中被新消息打断：只发第一段', async () => {
+  const sent: OutgoingMessage[] = [];
+  let sends = 0;
+  const deps = {
+    transport: {
+      name: 'mock',
+      start: async () => undefined,
+      stop: async () => undefined,
+      onMessage: () => () => undefined,
+      send: async (m: OutgoingMessage) => {
+        sends += 1;
+        sent.push(m);
+      },
+    } as TransportPort,
+    identity,
+    humanize: true,
+    segmentGapMs: [1, 2] as [number, number],
+    shouldAbort: () => sends >= 1,
+  };
+  await deliverReply(deps, message(), '第一句话。第二句话。第三句话。第四句话。', '');
+  assert.equal(sent.length, 1);
+});
+
+test('拟人投递：打字期间亮「正在输入」，最后取消', async () => {
+  const sent: OutgoingMessage[] = [];
+  const typing: boolean[] = [];
+  await deliverReply(
+    {
+      transport: transport(sent),
+      identity,
+      humanize: true,
+      segmentGapMs: [1_200, 1_200],
+      typing: (on) => typing.push(on),
+    },
+    message(),
+    '第一句话。第二句话。',
+    '',
+  );
+  assert.equal(sent.length, 2, '两段都该发出去');
+  assert.ok(typing.includes(true), '应该亮过输入状态');
+  assert.equal(typing.at(-1), false, '关闭输入状态必须落在发送之后');
+});

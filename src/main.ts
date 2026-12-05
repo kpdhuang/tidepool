@@ -12,6 +12,7 @@ import { BilibiliBridge } from './adapters/bilibili/bridge.js';
 import { LocalAsr } from './adapters/asr/local.js';
 import { SpeakerService } from './adapters/speaker/piper.js';
 import { OneBotTransport } from './adapters/onebot/transport.js';
+import { Presence, riskPaused } from './app/presence.js';
 import { dirname, join } from 'node:path';
 import { acquireInstanceLock } from './app/instance-lock.js';
 import { createAutonomyRunner, personaText } from './autonomy/runtime.js';
@@ -116,9 +117,21 @@ const agent = assembleAgent({
 
 agent.ledger.seedSpent(new Date(), await todaySpentFromEvents(config.eventsPath));
 
+let presence: Presence | undefined;
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
-    void agent.stop().finally(() => {
+    // 退出必须有上限：agent.stop() 会 await scheduler.idle()，而在途的发送可能
+    // 正卡在 governor 的 chat-gap 等待（最长 3 分钟）或分段延迟里。
+    // 不设上限的话，SIGTERM 之后要等到 systemd 的 90 秒 SIGKILL，
+    // 这期间新消息全丢、在途回复也丢。
+    const hardExit = setTimeout(() => {
+      console.error('[tidepool] 优雅退出超时（5s），强制退出');
+      process.exit(0);
+    }, 5_000);
+    hardExit.unref();
+    void Promise.allSettled([agent.stop(), presence?.stop() ?? Promise.resolve()]).finally(() => {
+      clearTimeout(hardExit);
       void lock.release();
       process.exit(0);
     });
@@ -127,6 +140,20 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 await agent.start();
 console.log(`[tidepool] started, transport=${config.transport.url}`);
+
+// 在线状态跟随作息：隐身/离开/在线。切换失败不算致命，每分钟会重试一次。
+presence = new Presence({
+  clock,
+  schedule: config.schedule,
+  config: config.presence,
+  paused: (now) => riskPaused(join(process.cwd(), 'data'), now),
+  apply: async (status) => {
+    if (transport.setOnlineStatus === undefined) throw new Error('传输层不支持在线状态');
+    await transport.setOnlineStatus(status);
+  },
+  log: (line) => console.log(`[${line}]`),
+});
+presence.start();
 
 // 面板注入入口：只监听本机，收到的是「主人私聊」，走正常回复链路。
 const panelToken = await loadPanelToken();

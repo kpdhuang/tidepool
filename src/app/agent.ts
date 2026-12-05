@@ -3,7 +3,7 @@ import { isAdmin, isOperator, isOwner, resolveCapability, type PolicyConfig } fr
 import { dayKey } from '../core/time.js';
 import type { Capability, Message, Turn } from '../core/types.js';
 import type { StickerPipeline } from '../stickers/pipeline.js';
-import type { BilibiliReader } from '../adapters/bilibili/reader.js';
+import type { BilibiliPort } from '../ports/bilibili.js';
 import { assertMessage } from '../core/validate.js';
 import { PolicyEngine } from '../policy/engine.js';
 import { DEFAULT_POLICY_CONFIG, type RouteDecision } from '../policy/types.js';
@@ -11,8 +11,8 @@ import type { ClockPort } from '../ports/clock.js';
 import type { ContextBuilderPort } from '../ports/context.js';
 import type { StoragePort } from '../ports/storage.js';
 import type { VisionPort } from '../ports/vision.js';
-import type { LocalAsr } from '../adapters/asr/local.js';
-import type { SpeakerService } from '../adapters/speaker/piper.js';
+import type { AsrPort } from '../ports/asr.js';
+import type { SpeakerPort } from '../ports/speaker.js';
 import type { TransportPort } from '../ports/transport.js';
 import { CostLedger } from './cost-ledger.js';
 import type { AutonomyResult } from '../autonomy/loop.js';
@@ -44,6 +44,8 @@ import { ConversationLog } from './conversation-log.js';
 import type { Glossary } from './glossary.js';
 import type { MemoryRouter } from './memory-router.js';
 import { SerialScheduler } from './serial-scheduler.js';
+
+const GROUP_CHAT_REASONS = new Set(['owner-question', 'owner-chat', 'owner-followup', 'group-called', 'topic-follow']);
 import { Threads, cutTailByGap } from './thread.js';
 import type { ModelRegistry } from './model-registry.js';
 import { GENERIC_PERSONA } from '../persona/types.js';
@@ -72,15 +74,15 @@ export interface AgentDeps {
   /** 识图（OCR / 本地 VLM / 云端） */
   vision?: VisionPort;
   /** 本地语音转写 */
-  asr?: LocalAsr;
+  asr?: AsrPort;
   /** 本地音箱 */
-  speaker?: SpeakerService;
+  speaker?: SpeakerPort;
   /** 自主任务执行器；!do 用 */
   autonomy?: (task: string) => Promise<AutonomyResult>;
   /** 表情包流水线 */
   stickers?: StickerPipeline;
   /** B站链接读取 */
-  bilibili?: BilibiliReader;
+  bilibili?: BilibiliPort;
   /** 主人对好奇心消息的反应 */
   onOwnerText?: (text: string) => Promise<void>;
   /** 群聊被叫判断 */
@@ -146,6 +148,10 @@ export class Agent {
   private readonly threads: Threads;
   private unsubscribe: (() => void) | undefined;
   private started = false;
+  /** 打断计数：只有「正在投递」的会话被新消息顶掉时才 +1 */
+  private readonly interrupts = new Map<string, number>();
+  /** 当前正在投递的会话 */
+  private readonly delivering = new Set<string>();
 
   constructor(deps: AgentDeps) {
     this.deps = deps;
@@ -164,9 +170,10 @@ export class Agent {
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
-    this.unsubscribe = this.deps.transport.onMessage((message) =>
-      this.scheduler.enqueue(message.chatId, this.priorityOf(message), () => this.handle(message)),
-    );
+    this.unsubscribe = this.deps.transport.onMessage((message) => {
+      this.noteArrival(message.chatId);
+      void this.scheduler.enqueue(message.chatId, this.priorityOf(message), () => this.handle(message));
+    });
     await this.deps.transport.start();
   }
 
@@ -195,7 +202,21 @@ export class Agent {
       mentions: [],
       at: this.deps.clock.now().toISOString(),
     };
+    this.noteArrival(message.chatId);
     await this.scheduler.enqueue(message.chatId, 0, () => this.handle(message));
+  }
+
+  /** 「正在输入」只是拟人提示，失败了也不能影响发消息。 */
+  private noteTyping(message: Message, on: boolean): void {
+    const setTyping = this.deps.transport.setTyping;
+    if (setTyping === undefined) return;
+    void setTyping.call(this.deps.transport, message.chatId, message.chatType, on).catch(() => undefined);
+  }
+
+  /** 新消息到达：只有当这个会话正在投递时，才算一次打断。 */
+  private noteArrival(chatId: string): void {
+    if (!this.delivering.has(chatId)) return;
+    this.interrupts.set(chatId, (this.interrupts.get(chatId) ?? 0) + 1);
   }
 
   /** 私聊 0，当前活跃群 1，其他群 2。 */
@@ -266,7 +287,12 @@ export class Agent {
 
     if (capability === 'L3' && commandText.startsWith('!do ')) {
       const outcome = await runDoTask(
-        { transport: this.deps.transport, clock: this.deps.clock, autonomy: this.deps.autonomy },
+        {
+          transport: this.deps.transport,
+          clock: this.deps.clock,
+          autonomy: this.deps.autonomy,
+          onSent: (text) => this.log.appendSelf(message, text),
+        },
         message,
         commandText.slice(4).trim(),
       );
@@ -302,11 +328,7 @@ export class Agent {
 
     if (capability === 'L3' && commandText.startsWith('!')) {
       if (role === 'admin' && /^!(mem|quote|why|drive|intents)\b/u.test(commandText)) {
-        await this.deps.transport.send({
-          chatType: message.chatType,
-          chatId: message.chatId,
-          text: '这个只有主人能看。',
-        });
+        await this.say(message, '这个只有主人能看。');
         await this.recordEvent({ type: 'ops', chatId: message.chatId, capability, reason: 'ops' });
         return;
       }
@@ -315,12 +337,7 @@ export class Agent {
         this.deps.ops !== undefined
           ? await this.deps.ops.handle(commandText, { images: message.images })
           : { ok: false, text: '运维通道未配置' };
-      await this.deps.transport.send({
-        chatType: message.chatType,
-        chatId: message.chatId,
-        text: result.text,
-        ...(result.images !== undefined ? { images: result.images } : {}),
-      });
+      await this.say(message, result.text, result.images);
       const turn: Turn = {
         v: 1,
         id: newId('turn'),
@@ -453,11 +470,11 @@ export class Agent {
 
     if (
       this.deps.speaker !== undefined &&
-      this.deps.speaker.isEnabled() &&
+      this.deps.speaker.isEnabled?.() === true &&
       message.chatType === 'private' &&
       isOwner(message, this.deps.identity)
     ) {
-      void this.deps.speaker.wakeNow();
+      void this.deps.speaker.wakeNow?.();
     }
 
     if (this.deps.onOwnerText !== undefined && isOwner(message, this.deps.identity)) {
@@ -554,7 +571,12 @@ export class Agent {
     const lastExchangeAt = recentLines.reduce((max, line) => Math.max(max, line.at), 0);
     const engaged = lastExchangeAt > 0 && this.deps.clock.now().getTime() - lastExchangeAt < 120_000;
 
-    const delivered = await deliverReply(
+    const token = this.interrupts.get(message.chatId) ?? 0;
+    const isCurrent = (): boolean => (this.interrupts.get(message.chatId) ?? 0) === token;
+    let delivered = false;
+    this.delivering.add(message.chatId);
+    try {
+      delivered = await deliverReply(
       {
         transport: this.deps.transport,
         identity: this.deps.identity,
@@ -568,18 +590,32 @@ export class Agent {
                 ? conversationDelayMs(engaged)
                 : firstReplyDelayMs({ chatType: message.chatType, called }),
               ...(ownerPrivate ? { bypassSoftCaps: true, segmentGapMs: [2_500, 4_500] as [number, number] } : {}),
+              ...(message.chatType === 'group' && GROUP_CHAT_REASONS.has(decision.reason)
+                ? { gapMs: [15_000, 45_000] as [number, number], maxWaitMs: 60_000 }
+                : {}),
               ...(ownerPrivate && engaged ? { gapMs: [200, 800] as [number, number] } : {}),
               ...(ownerPrivate && !engaged ? { gapMs: [800, 1_500] as [number, number] } : {}),
             }
           : {}),
         onSent: (text: string) => this.log.appendSelf(message, text),
+        shouldAbort: () => !isCurrent(),
+        ...(this.deps.transport.setTyping !== undefined
+          ? { typing: (on: boolean) => this.noteTyping(message, on) }
+          : {}),
       },
       message,
       result.text,
       imageDescription,
-    );
+      );
+    } finally {
+      this.delivering.delete(message.chatId);
+    }
     if (!delivered) {
-      const reason = this.deps.governor?.skipReason?.() ?? 'send-failed';
+      const reason = isCurrent() ? (this.deps.governor?.skipReason?.() ?? 'send-failed') : 'superseded';
+      // 被打断也要进「为什么不回」列表，否则 !why 里看不到
+      if (reason === 'superseded') {
+        this.pushIgnored({ message, decision: { action: 'ignore', budgetTokens: 0, reason } });
+      }
       await this.recordEvent({ type: 'ignore', chatId: message.chatId, capability, reason });
       console.warn(`[agent] not delivered chat=${message.chatId} reason=${reason}`);
       return;
@@ -661,6 +697,24 @@ export class Agent {
     return { activity: context.activity, priceLabel: context.label, multiplier: context.multiplier };
   }
 
+  /**
+   * 带外说一句（运维回复 / !do / 预算提醒……）。
+   * 统一从这里发：发完必须回填短期上下文，否则下一轮她会忘了自己说过什么。
+   */
+  private async say(
+    message: { chatType: Message['chatType']; chatId: string },
+    text: string,
+    images?: Message['images'],
+  ): Promise<void> {
+    await this.deps.transport.send({
+      chatType: message.chatType,
+      chatId: message.chatId,
+      text,
+      ...(images !== undefined ? { images } : {}),
+    });
+    this.log.appendSelf(message, text);
+  }
+
   /** 额度用完时别再装死：跟主人说一句，一天只提醒一次。 */
   private async notifyBudget(): Promise<void> {
     const day = dayKey(this.deps.clock.now());
@@ -674,6 +728,7 @@ export class Agent {
         return;
       }
       await this.deps.transport.send({ chatType: 'private', chatId: owner, text });
+      this.log.appendSelf({ chatId: owner }, text);
       await this.deps.governor?.record('private', owner, text);
     } catch (error) {
       console.error('[agent] 预算提醒发送失败:', error);
