@@ -17,6 +17,40 @@ if [ -f "$ROOT/data/login-paused" ]; then
 fi
 
 RESTART_COOLDOWN="$ROOT/data/napcat-restart"
+RESTART_DAILY="$ROOT/data/napcat-restarts-today"
+SLEEP_START="${NET_HEAL_SLEEP_START:-23:00}"
+SLEEP_END="${NET_HEAL_SLEEP_END:-07:00}"
+MAX_RESTARTS_PER_DAY="${NET_HEAL_MAX_RESTARTS:-3}"
+
+# 睡眠窗口内不做任何重启：凌晨 3 点登录是一次极强的异常信号
+in_sleep_window() {
+  local now_hm start_hm end_hm
+  now_hm=$(date +%H:%M)
+  start_hm=$SLEEP_START
+  end_hm=$SLEEP_END
+  if [[ "$start_hm" < "$end_hm" ]]; then
+    [[ ! "$now_hm" < "$start_hm" && "$now_hm" < "$end_hm" ]]
+  else
+    [[ ! "$now_hm" < "$start_hm" || "$now_hm" < "$end_hm" ]]
+  fi
+}
+
+# 每天最多重启几次：重启 = 一次登录尝试，次数本身就是风控特征
+allow_daily_restart() {
+  local today count
+  today=$(date +%F)
+  count=0
+  if [ -f "$RESTART_DAILY" ]; then
+    read -r saved_day saved_count < "$RESTART_DAILY" || true
+    [ "${saved_day:-}" = "$today" ] && count=${saved_count:-0}
+  fi
+  if [ "$count" -ge "$MAX_RESTARTS_PER_DAY" ]; then
+    return 1
+  fi
+  echo "$today $((count + 1))" > "$RESTART_DAILY"
+  return 0
+}
+
 if ! ss -ltn 2>/dev/null | grep -q '127.0.0.1:3001'; then
   now=$(date +%s)
   # 风控冷却期内不要重启 NapCat：重登/重启本身就会加重风控
@@ -25,18 +59,28 @@ if ! ss -ltn 2>/dev/null | grep -q '127.0.0.1:3001'; then
     risk_mtime=$(stat -c %Y "$RISK" 2>/dev/null || echo 0)
     risk_age=$((now - risk_mtime))
   fi
+  container_running=$(docker inspect -f '{{.State.Running}}' napcat 2>/dev/null || echo false)
   if [ "$risk_age" -lt 21600 ]; then
     logger -t net-heal "napcat 3001 down; QQ risk-control cooldown, not restarting"
-  else
-    last=$(cat "$RESTART_COOLDOWN" 2>/dev/null || echo 0)
-    if [ $((now - last)) -gt 7200 ]; then
-      echo "$now" > "$RESTART_COOLDOWN"
-      logger -t net-heal "napcat 3001 down, restarting (max once per 2h)"
-      docker restart napcat >/dev/null 2>&1
-      sleep 10
+  elif [ "$container_running" != "true" ]; then
+    # 容器没在跑才值得拉起来；在跑只是没登录，重启等于白发一次登录
+    if in_sleep_window; then
+      logger -t net-heal "napcat stopped during sleep window ($SLEEP_START-$SLEEP_END); not starting"
+    elif ! allow_daily_restart; then
+      logger -t net-heal "napcat stopped but daily restart cap ($MAX_RESTARTS_PER_DAY) reached; not starting"
     else
-      logger -t net-heal "napcat 3001 down, in cooldown; not restarting"
+      last=$(cat "$RESTART_COOLDOWN" 2>/dev/null || echo 0)
+      if [ $((now - last)) -gt 7200 ]; then
+        echo "$now" > "$RESTART_COOLDOWN"
+        logger -t net-heal "napcat stopped, starting (max ${MAX_RESTARTS_PER_DAY}/day, cooldown 2h)"
+        docker start napcat >/dev/null 2>&1
+        sleep 10
+      else
+        logger -t net-heal "napcat stopped, in cooldown; not starting"
+      fi
     fi
+  else
+    logger -t net-heal "napcat alive but 3001 down (not logged in / listener missing); restart would only burn a login attempt"
   fi
 fi
 

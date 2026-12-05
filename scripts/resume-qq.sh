@@ -9,7 +9,8 @@ if [ -f "$ROOT/data/paused-timers.txt" ]; then
     [ -n "$timer" ] && systemctl enable --now "$timer" >/dev/null 2>&1 || true
   done < "$ROOT/data/paused-timers.txt"
 fi
-docker update --restart=always napcat >/dev/null 2>&1 || true
+# 不设 always：每次自动重启都是一次登录尝试，交给 net-heal 按次数和时段管控
+docker update --restart=no napcat >/dev/null 2>&1 || true
 docker start napcat >/dev/null 2>&1 || true
 systemctl start tidepool 2>/dev/null || true
 logger -t tidepool-pause "QQ login resumed; scan QR to log in"
