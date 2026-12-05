@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly Tidepool self-audit (one-off tonight)
+After=tidepool.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+EnvironmentFile=@INSTALL_DIR@/.env
+ExecStart=@INSTALL_DIR@/scripts/hourly-audit.sh
