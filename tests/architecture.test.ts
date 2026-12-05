@@ -107,3 +107,23 @@ test('分层：app 不直接 new 适配器（组合根与类型引用除外）',
   }
   assert.deepEqual(violations, []);
 });
+
+test('分层：app 只有装配根可以碰具体适配器', async () => {
+  // 这三个是"接线"的地方，本来就要 new 具体实现：
+  //   assemble / bootstrap —— 组装根
+  //   ops/context —— 语音面板要调具体引擎的预设接口，抽象它属于过度设计
+  const allowed = new Set([
+    'src/app/assemble.ts',
+    'src/app/bootstrap.ts',
+    'src/app/ops/context.ts',
+  ]);
+  const violations: string[] = [];
+  for (const file of await filesUnder(join(SRC, 'app'))) {
+    const rel = file.slice(process.cwd().length + 1);
+    if (allowed.has(rel)) continue;
+    for (const spec of await importsOf(file)) {
+      if (spec.includes('/adapters/')) violations.push(`${rel} -> ${spec}`);
+    }
+  }
+  assert.deepEqual(violations, []);
+});

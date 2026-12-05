@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import type { WebSearchLike } from '../../adapters/web-search.js';
+import type { WebSearchPort } from '../../ports/web-search.js';
 import type { BilibiliBridge } from '../../adapters/bilibili/bridge.js';
 import type { SpeakerService } from '../../adapters/speaker/piper.js';
 import type { ClockPort } from '../../ports/clock.js';
@@ -43,7 +43,7 @@ export interface OpsDeps {
   /** 本地音箱 */
   speaker?: SpeakerService;
   /** 联网搜索实现；测试可注入 */
-  search?: WebSearchLike;
+  search?: WebSearchPort;
   /** 表情包库：!memes / !meme */
   stickers?: StickerPipeline;
   /** 把图存成小屋立绘：!换图 */
@@ -83,13 +83,14 @@ export const defaultExec: ExecFn = async (file, args) => {
 export interface OpsContext {
   deps: OpsDeps;
   exec: ExecFn;
-  searchImpl: WebSearchLike;
+  /** 搜索实现；没注入时 !search 会明确报错，而不是偷偷 new 一个 */
+  searchImpl?: WebSearchPort;
   run(file: string, args: string[]): Promise<string>;
   readEvents(path: string): Promise<AgentEvent[]>;
   isAllowed(service: string | undefined): service is OpsService;
 }
 
-export function createContext(deps: OpsDeps, exec: ExecFn, searchImpl: WebSearchLike): OpsContext {
+export function createContext(deps: OpsDeps, exec: ExecFn, searchImpl?: WebSearchPort): OpsContext {
   return {
     deps,
     exec,

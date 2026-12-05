@@ -64,6 +64,7 @@ export function assembleAgent(options: AssembleOptions): Agent {
     netProbeUrl: config.net.probeUrl,
     dailyCostCny: config.policy.dailyCostCny,
     clock: runtime.clock,
+    search: options.webSearch,
     bilibiliBridge,
     speaker,
     stickers,

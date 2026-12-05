@@ -1,8 +1,8 @@
 import { isOwner, type PolicyConfig } from '../core/policy.js';
 import type { Message } from '../core/types.js';
 import { isMentioned, nameMentioned } from '../policy/engine.js';
-import type { BilibiliReader } from '../adapters/bilibili/reader.js';
-import type { LocalAsr } from '../adapters/asr/local.js';
+import type { BilibiliPort } from '../ports/bilibili.js';
+import type { AsrPort } from '../ports/asr.js';
 import type { StickerPipeline } from '../stickers/pipeline.js';
 import type { VisionPort } from '../ports/vision.js';
 
@@ -10,8 +10,8 @@ import type { VisionPort } from '../ports/vision.js';
 export interface EnrichDeps {
   identity: PolicyConfig;
   vision?: VisionPort;
-  asr?: LocalAsr;
-  bilibili?: BilibiliReader;
+  asr?: AsrPort;
+  bilibili?: BilibiliPort;
   stickers?: StickerPipeline;
   botId?: string;
   aliases?: readonly string[];

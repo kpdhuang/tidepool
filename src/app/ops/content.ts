@@ -4,7 +4,9 @@ import type { OpsContext, OpsResult } from './context.js';
 
 export async function search(ctx: OpsContext, query: string): Promise<OpsResult> {
   if (query.length === 0) return { ok: false, text: '用法：!search <关键词>' };
-  const hits = await ctx.searchImpl.search(query);
+  const impl = ctx.searchImpl;
+  if (impl === undefined) return { ok: false, text: '搜索没启用：配置里没有注入搜索实现。' };
+  const hits = await impl.search(query);
   if (hits.length === 0) {
     return { ok: true, text: `没搜到「${query}」，可能被限流，换个说法再试。` };
   }

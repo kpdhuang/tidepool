@@ -1,4 +1,3 @@
-import { BingSearch } from '../adapters/web-search.js';
 import type { ImageRef } from '../core/types.js';
 import {
   createContext,
@@ -53,7 +52,7 @@ export class OpsHandler {
 
   constructor(deps: OpsDeps | ExecFn = {}) {
     const normalized: OpsDeps = typeof deps === 'function' ? { exec: deps } : deps;
-    this.ctx = createContext(normalized, normalized.exec ?? defaultExec, normalized.search ?? new BingSearch());
+    this.ctx = createContext(normalized, normalized.exec ?? defaultExec, normalized.search);
   }
 
   async handle(
