@@ -5,6 +5,7 @@ import type { PolicyEngineConfig } from './policy/types.js';
 import { DEFAULT_STICKER_CONFIG, type StickerConfig } from './stickers/pipeline.js';
 import { DEFAULT_INITIATIVE, type InitiativeConfig } from './app/initiative.js';
 import { DEFAULT_SCHEDULE, type ScheduleConfig } from './app/schedule.js';
+import { DEFAULT_PRESENCE, type PresenceConfig } from './app/presence.js';
 
 /** 运行时配置：所有外部输入都在这里，JSON 可写，环境变量可覆盖。 */
 export interface TidepoolConfig {
@@ -54,6 +55,8 @@ export interface TidepoolConfig {
   initiative: InitiativeConfig;
   /** 时段表：上班/午休/下班/晚间，决定语气、长度、是否攒问题 */
   schedule: ScheduleConfig;
+  /** 在线状态跟随作息（默认开） */
+  presence: PresenceConfig;
   vision: {
     provider: 'ocr' | 'ollama' | 'openai' | 'blip' | 'florence' | 'off';
     model: string;
@@ -90,7 +93,7 @@ export interface TidepoolConfig {
   policy: PolicyEngineConfig;
 }
 
-type RawSections = 'policy' | 'model' | 'transport' | 'vision' | 'paths' | 'asr' | 'bilibridge' | 'net' | 'speaker' | 'context' | 'initiative' | 'schedule';
+type RawSections = 'policy' | 'model' | 'transport' | 'vision' | 'paths' | 'asr' | 'bilibridge' | 'net' | 'speaker' | 'context' | 'initiative' | 'schedule' | 'presence';
 
 export type RawConfig = Omit<Partial<TidepoolConfig>, RawSections> & {
   policy?: Partial<PolicyEngineConfig>;
@@ -105,6 +108,7 @@ export type RawConfig = Omit<Partial<TidepoolConfig>, RawSections> & {
   context?: Partial<TidepoolConfig['context']>;
   initiative?: Partial<InitiativeConfig>;
   schedule?: Partial<Omit<ScheduleConfig, 'defer'>> & { defer?: Partial<ScheduleConfig['defer']> };
+  presence?: Partial<PresenceConfig>;
 };
 
 export interface ConfigIssue {
@@ -220,6 +224,7 @@ export function buildConfig(raw: RawConfig, environment: NodeJS.ProcessEnv = pro
       defer: { ...DEFAULT_SCHEDULE.defer, ...raw.schedule?.defer },
       periods: raw.schedule?.periods ?? DEFAULT_SCHEDULE.periods,
     },
+    presence: { ...DEFAULT_PRESENCE, ...raw.presence },
     initiative: {
       ...DEFAULT_INITIATIVE,
       ...raw.initiative,

@@ -1,6 +1,6 @@
-import type { Message, OutgoingMessage } from '../../core/types.js';
+import type { ChatType, Message, OutgoingMessage } from '../../core/types.js';
 import type { MessageHandler, TransportPort } from '../../ports/transport.js';
-import { fromOneBotEvent, toOneBotAction } from './map.js';
+import { fromOneBotEvent, quotedExcerpt, replyIdOf, toOneBotAction } from './map.js';
 import { wsEndpoint } from './endpoint.js';
 
 /** 只依赖这几个方法，方便注入假 WebSocket 做测试。 */
@@ -19,6 +19,8 @@ export interface OneBotTransportOptions {
   now?: () => Date;
   /** 断线重连间隔，0 表示不重连（测试用） */
   reconnectDelayMs?: number;
+  /** 查询被引用消息（get_msg）的超时，默认 3 秒 */
+  requestTimeoutMs?: number;
 }
 
 function defaultFactory(url: string): WebSocketLike {
@@ -41,6 +43,9 @@ export class OneBotTransport implements TransportPort {
   private openedAt: number | undefined;
   /** 连续重连次数：指数退避，避免 QQ 掉线时每 3 秒刷一屏日志 */
   private retries = 0;
+  /** echo -> 回调；NapCat 的 API 响应带 echo，用来做一次请求/响应 */
+  private readonly pending = new Map<string, (payload: unknown) => void>();
+  private sequence = 0;
 
   constructor(private readonly options: OneBotTransportOptions) {}
 
@@ -99,18 +104,85 @@ export class OneBotTransport implements TransportPort {
       return;
     }
 
+    const record = parsed as { echo?: unknown };
+    if (typeof record.echo === 'string') {
+      const resolve = this.pending.get(record.echo);
+      if (resolve !== undefined) {
+        this.pending.delete(record.echo);
+        resolve(parsed);
+      }
+      return;
+    }
+
     const message = fromOneBotEvent(parsed, this.options.now !== undefined ? { now: this.options.now } : {});
     if (message === null) return;
 
+    // 引用回复只带被引用消息的 id，正文要回查一次，否则模型只看到「这是啥」。
+    const quoteId = replyIdOf(parsed);
+    const enriched = quoteId === undefined ? message : await this.withQuote(message, quoteId);
+
     for (const handler of [...this.handlers]) {
-      await handler(message);
+      await handler(enriched);
     }
+  }
+
+  /**
+   * 把「引用了谁、说了什么」补进正文。
+   *
+   * 放在正文**后面**：上下文每条只保留头 90 个字，引用原文放前面会把主人真正
+   * 说的那句（比如「这是啥」）挤掉；放后面则先保住正文。
+   */
+  private async withQuote(message: Message, id: string): Promise<Message> {
+    const excerpt = quotedExcerpt(await this.request('get_msg', { message_id: id }));
+    if (excerpt === undefined) return message;
+    const quoted = excerpt.text.slice(0, 60);
+    const tail = excerpt.who === undefined ? `[引用：${quoted}]` : `[引用 ${excerpt.who}：${quoted}]`;
+    const body = message.text.trim();
+    return { ...message, text: body.length === 0 ? tail : `${body} ${tail}` };
+  }
+
+  /** 一次 OneBot API 调用；超时或没连上都返回 undefined，绝不挡住消息处理。 */
+  private request(action: string, params: Record<string, unknown>): Promise<unknown | undefined> {
+    const socket = this.socket;
+    if (socket === undefined) return Promise.resolve(undefined);
+    const echo = `r${++this.sequence}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(echo);
+        resolve(undefined);
+      }, this.options.requestTimeoutMs ?? 3_000);
+      this.pending.set(echo, (payload) => {
+        clearTimeout(timer);
+        resolve(payload);
+      });
+      try {
+        socket.send(JSON.stringify({ action, params, echo }));
+      } catch {
+        clearTimeout(timer);
+        this.pending.delete(echo);
+        resolve(undefined);
+      }
+    });
   }
 
   async send(message: OutgoingMessage): Promise<void> {
     const socket = this.socket;
     if (socket === undefined) throw new Error('OneBot 未连接，消息未发送');
     socket.send(JSON.stringify(toOneBotAction(message)));
+  }
+
+  /**
+   * 「正在输入」。NapCat 的 set_input_status 只对 C2C 私聊生效，
+   * 群里调用是白发一次注定失败的请求，所以直接跳过。
+   */
+  async setTyping(chatId: string, chatType: ChatType, typing: boolean): Promise<void> {
+    if (chatType !== 'private') return;
+    await this.request('set_input_status', { user_id: chatId, event_type: typing ? 1 : 2 });
+  }
+
+  /** 设置账号在线状态；失败由调用方决定要不要重试。 */
+  async setOnlineStatus(status: number): Promise<void> {
+    await this.request('set_online_status', { status });
   }
 
   onMessage(handler: MessageHandler): () => void {
