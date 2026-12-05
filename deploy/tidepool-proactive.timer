@@ -1,0 +1,9 @@
+[Unit]
+Description=Proactive initiative check every 30 minutes (09:00-22:30)
+
+[Timer]
+OnCalendar=*-*-* 09..22:00/30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

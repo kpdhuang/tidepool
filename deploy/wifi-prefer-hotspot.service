@@ -1,0 +1,15 @@
+[Unit]
+Description=Prefer phone hotspot over campus WiFi
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/wifi-prefer-hotspot.sh
+Restart=always
+RestartSec=10
+# 扫描需要 root 的 wpa_cli
+User=root
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,46 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 安装与构建
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - name: 测试
+        run: npm test
+      - name: 隐私检查
+        run: bash scripts/privacy-check.sh
+      - name: 打白纸包
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          NAME="tidepool-$VERSION"
+          mkdir -p release
+          # 仓库本身就是白纸版：git archive 只收跟踪文件，dist/node_modules 不会进
+          git archive --format=tar.gz --prefix="$NAME/" -o "release/$NAME.tar.gz" HEAD
+          (cd release && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
+          ls -lh release/
+      - name: 创建或更新 Release
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/*.tar.gz release/*.tar.gz.sha256 --clobber
+            gh release edit "$TAG" --title "$TAG" --notes-file docs/RELEASE_NOTES.md
+          else
+            gh release create "$TAG" release/*.tar.gz release/*.tar.gz.sha256 \
+              --title "$TAG" --notes-file docs/RELEASE_NOTES.md
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
