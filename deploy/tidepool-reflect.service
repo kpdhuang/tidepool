@@ -1,0 +1,9 @@
+[Unit]
+Description=Tidepool reflection (extract durable facts from recent chats)
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+EnvironmentFile=@INSTALL_DIR@/.env
+ExecStart=/usr/bin/node dist/src/cli/reflect.js

@@ -1,0 +1,20 @@
+[Unit]
+Description=Tidepool local Florence vision
+After=network.target
+
+[Service]
+Type=simple
+User=@USER@
+Environment=HOME=@HOME@
+Environment=HF_ENDPOINT=https://hf-mirror.com
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+Environment=PYTHONUNBUFFERED=1
+Environment=OMP_NUM_THREADS=2
+WorkingDirectory=@INSTALL_DIR@
+ExecStart=@HOME@/.dsh/vision-venv/bin/python scripts/vision-server.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

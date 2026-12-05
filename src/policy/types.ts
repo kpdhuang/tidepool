@@ -1,0 +1,107 @@
+export type ModelTier = 'local' | 'fast' | 'strong';
+export type ActivityLevel = 'peak' | 'offpeak' | 'quiet';
+export type OccasionKind = 'normal' | 'argument' | 'banter' | 'cold' | 'late';
+
+/** 关系与场合信号：由 agent 算好传给策略层，策略层保持纯函数。 */
+export interface SocialContext {
+  occasion?: OccasionKind;
+  senderFamiliarity?: number;
+  groupFamiliarity?: number;
+  /** 命中隐私边界（打听别人私事） */
+  sensitive?: boolean;
+  /** 沉默后悔率 0–1：沉默后被追问的比例 */
+  silenceRegret?: number;
+}
+
+export interface PriceWindow {
+  label: string;
+  /** HH:MM，本地时区 */
+  from: string;
+  to: string;
+  /** 1 = 峰价，0.5 = 半价 */
+  multiplier: number;
+  /** 仅工作日生效（周末/节假日全天谷价） */
+  weekdaysOnly?: boolean;
+}
+
+export interface ActivityProfile {
+  /** 谷底时主动接话的概率 */
+  casualProbability: number;
+  /** 每小时最多主动接话次数 */
+  maxPerHour: number;
+  tier: ModelTier;
+}
+
+export interface PolicyEngineConfig {
+  timezone: string;
+  botId: string;
+  groupReplyOnMention: boolean;
+  /** 群里对她的称呼 */
+  aliases: readonly string[];
+  /** 只允许这些群；不设置或为空表示不限制 */
+  allowedGroups?: readonly string[];
+  dailyCostCny: number;
+  /** 同一会话两次主动接话的最小间隔 */
+  minIntervalMs: number;
+  /** 被叫后的话题跟随窗口（毫秒） */
+  followUpMs?: number;
+  /** 窗口内没被叫时接话的概率 */
+  followUpProbability?: number;
+  /** 一次话题最多接几轮，超过就闭环收尾 */
+  maxEngagedTurns?: number;
+  budgets: Record<ModelTier, number>;
+  priceCalendar: readonly PriceWindow[];
+  quietHours?: { from: string; to: string };
+  profiles: Record<Exclude<ActivityLevel, 'quiet'>, ActivityProfile>;
+}
+
+export interface ActivitySnapshot {
+  level: ActivityLevel;
+  label: string;
+  priceMultiplier: number;
+  profile: ActivityProfile;
+  minuteOfDay: number;
+}
+
+export type RouteAction = 'ignore' | 'model';
+
+/** 决策发生时的环境，用于事后解释「为什么说 / 为什么不说」。 */
+export interface DecisionContext {
+  activity: ActivityLevel;
+  /** 价格窗口名，比如 peak / offpeak */
+  label: string;
+  multiplier: number;
+}
+
+export interface RouteDecision {
+  action: RouteAction;
+  tier?: ModelTier;
+  budgetTokens: number;
+  reason: string;
+  context?: DecisionContext;
+}
+
+export const DEFAULT_POLICY_CONFIG: PolicyEngineConfig = {
+  timezone: 'Asia/Shanghai',
+  botId: '',
+  groupReplyOnMention: true,
+  aliases: [],
+  allowedGroups: undefined,
+  dailyCostCny: 1,
+  minIntervalMs: 15_000,
+  followUpMs: 60_000,
+  followUpProbability: 0.45,
+  budgets: { local: 200, fast: 400, strong: 1200 },
+  priceCalendar: [
+    { label: 'peak', from: '09:00', to: '12:00', multiplier: 1, weekdaysOnly: true },
+    { label: 'peak', from: '14:00', to: '18:00', multiplier: 1, weekdaysOnly: true },
+    { label: 'offpeak', from: '00:00', to: '09:00', multiplier: 0.5 },
+    { label: 'offpeak', from: '12:00', to: '14:00', multiplier: 0.5 },
+    { label: 'offpeak', from: '18:00', to: '00:00', multiplier: 0.5 },
+  ],
+  quietHours: { from: '02:00', to: '07:30' },
+  profiles: {
+    peak: { casualProbability: 0, maxPerHour: 6, tier: 'fast' },
+    offpeak: { casualProbability: 0.12, maxPerHour: 18, tier: 'fast' },
+  },
+};

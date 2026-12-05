@@ -1,0 +1,12 @@
+[Unit]
+Description=Tidepool local sherpa TTS
+
+[Service]
+Type=simple
+User=@USER@
+Environment=HOME=@HOME@
+Environment=OMP_NUM_THREADS=4
+WorkingDirectory=@INSTALL_DIR@
+ExecStart=@HOME@/.dsh/sherpa-venv/bin/python @INSTALL_DIR@/scripts/sherpa-tts-server.py
+Restart=always
+RestartSec=2
