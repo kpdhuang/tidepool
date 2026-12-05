@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tidepool.local/contracts/message.schema.json",
+  "title": "Message",
+  "description": "通道无关的消息信封。v=1。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "channel", "chatType", "chatId", "senderId", "text", "mentions", "at"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "channel": { "enum": ["qq", "mock"] },
+    "chatType": { "enum": ["private", "group"] },
+    "chatId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "senderId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "senderName": { "type": "string", "maxLength": 64 },
+    "text": { "type": "string", "maxLength": 65535 },
+    "mentions": { "type": "array", "items": { "type": "string" } },
+    "at": { "type": "string", "format": "date-time" }
+  }
+}

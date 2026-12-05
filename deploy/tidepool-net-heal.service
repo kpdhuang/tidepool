@@ -1,0 +1,7 @@
+[Unit]
+Description=Network/QQ bridge self-heal
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=@INSTALL_DIR@/scripts/net-heal.sh

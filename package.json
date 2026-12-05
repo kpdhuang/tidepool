@@ -1,0 +1,34 @@
+{
+  "name": "tidepool",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Tidepool — a cost-aware personal AI assistant chassis for aging Linux hardware.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "clean": "rm -rf dist",
+    "build": "bash scripts/build.sh",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "replay": "npm run build && node dist/src/cli/replay.js tests/fixtures/private.json",
+    "probe": "npm run build && node dist/src/cli/probe.js",
+    "weekly": "npm run build && node dist/src/cli/weekly.js",
+    "import:surfcore": "npm run build && node dist/src/cli/import-surfcore.js",
+    "start": "node dist/src/main.js",
+    "decay": "node dist/src/cli/decay.js",
+    "weekly:send": "node dist/src/cli/weekly.js data/events.jsonl --send",
+    "proactive": "node dist/src/cli/proactive.js",
+    "dashboard": "node dist/src/cli/dashboard.js",
+    "config:check": "node dist/src/cli/config-check.js",
+    "doctor": "bash scripts/doctor.sh",
+    "chat": "node dist/src/cli/local-chat.js",
+    "outcomes": "node dist/src/cli/outcomes.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^5.6.0"
+  }
+}

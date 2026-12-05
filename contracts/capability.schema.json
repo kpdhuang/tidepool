@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tidepool.local/contracts/capability.schema.json",
+  "title": "Capability",
+  "description": "能力分级。会话身份决定，不靠提示词。",
+  "type": "string",
+  "enum": ["L0", "L1", "L2", "L3"],
+  "$comment": "L0 群聊/陌生人；L1 主人只读；L2 主人轻改；L3 主人高危（需二次验证）。"
+}
