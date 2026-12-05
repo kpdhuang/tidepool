@@ -6,6 +6,13 @@
     "url": "ws://127.0.0.1:3001",
     "accessToken": ""
   },
+  "channels": {
+    "telegram": {
+      "enabled": false,
+      "token": "",
+      "allowedChats": []
+    }
+  },
   "model": {
     "baseUrl": "https://api.deepseek.com",
     "model": "deepseek-chat",

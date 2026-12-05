@@ -122,7 +122,7 @@ export async function deliverReply(
     let sendError: unknown;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        await withFileLock('data/send.lock', () => deps.transport.send({ chatType: message.chatType, chatId: message.chatId, text }));
+        await withFileLock('data/send.lock', () => deps.transport.send({ channel: message.channel, chatType: message.chatType, chatId: message.chatId, text }));
         sendError = undefined;
         break;
       } catch (error) {
@@ -149,6 +149,7 @@ export async function deliverReply(
       }
       try {
         await deps.transport.send({
+          channel: message.channel,
           chatType: message.chatType,
           chatId: message.chatId,
           text: '',

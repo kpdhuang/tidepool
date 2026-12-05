@@ -7,6 +7,7 @@ import type { MessageHandler, TransportPort } from '../ports/transport.js';
  */
 export class MockTransport implements TransportPort {
   readonly name = 'mock';
+  readonly channel = 'mock' as const;
   readonly sent: OutgoingMessage[] = [];
 
   private readonly handlers: MessageHandler[] = [];

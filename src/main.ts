@@ -11,7 +11,7 @@ import { BilibiliReader } from './adapters/bilibili/reader.js';
 import { BilibiliBridge } from './adapters/bilibili/bridge.js';
 import { LocalAsr } from './adapters/asr/local.js';
 import { SpeakerService } from './adapters/speaker/piper.js';
-import { OneBotTransport } from './adapters/onebot/transport.js';
+import { buildTransports } from './adapters/transport-factory.js';
 import { Presence, riskPaused } from './app/presence.js';
 import { dirname, join } from 'node:path';
 import { acquireInstanceLock } from './app/instance-lock.js';
@@ -59,9 +59,10 @@ if (!lock.ok) {
 const runtime = await bootstrap(config);
 const { clock, persona, models, storage, events, policy, context, recentStore, governor, deferQueue, intents, lateReplies, webSearch, paths } = runtime;
 
-const transport = new OneBotTransport({
-  url: config.transport.url,
-  accessToken: config.transport.accessToken,
+const transport = buildTransports({
+  onebot: { url: config.transport.url, accessToken: config.transport.accessToken },
+  channels: config.channels,
+  log: (line) => console.log(`[${line}]`),
 });
 
 const autonomy = createAutonomyRunner(config, personaText(persona), { maxSteps: 8, maxCostCny: 0.05 });

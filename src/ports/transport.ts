@@ -1,4 +1,4 @@
-import type { ChatType, Message, OutgoingMessage } from '../core/types.js';
+import type { Channel, ChatType, Message, OutgoingMessage } from '../core/types.js';
 
 export type MessageHandler = (message: Message) => void | Promise<void>;
 
@@ -8,6 +8,8 @@ export type MessageHandler = (message: Message) => void | Promise<void>;
  */
 export interface TransportPort {
   readonly name: string;
+  /** 这条通道对应的平台；多通道复用同一个 Agent 时用来路由回包 */
+  readonly channel?: Channel;
   start(): Promise<void>;
   stop(): Promise<void>;
   send(message: OutgoingMessage): Promise<void>;

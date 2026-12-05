@@ -35,6 +35,7 @@ function defaultFactory(url: string): WebSocketLike {
  */
 export class OneBotTransport implements TransportPort {
   readonly name = 'onebot';
+  readonly channel = 'qq' as const;
 
   private socket: WebSocketLike | undefined;
   private handlers: MessageHandler[] = [];

@@ -57,6 +57,10 @@ export interface TidepoolConfig {
   schedule: ScheduleConfig;
   /** 在线状态跟随作息（默认开） */
   presence: PresenceConfig;
+  /** 额外通道（可选）；OneBot 永远在，其余平台默认关 */
+  channels: {
+    telegram?: { enabled: boolean; token: string; allowedChats?: string[] };
+  };
   vision: {
     provider: 'ocr' | 'ollama' | 'openai' | 'blip' | 'florence' | 'off';
     model: string;
@@ -93,7 +97,7 @@ export interface TidepoolConfig {
   policy: PolicyEngineConfig;
 }
 
-type RawSections = 'policy' | 'model' | 'transport' | 'vision' | 'paths' | 'asr' | 'bilibridge' | 'net' | 'speaker' | 'context' | 'initiative' | 'schedule' | 'presence';
+type RawSections = 'policy' | 'model' | 'transport' | 'vision' | 'paths' | 'asr' | 'bilibridge' | 'net' | 'speaker' | 'context' | 'initiative' | 'schedule' | 'presence' | 'channels';
 
 export type RawConfig = Omit<Partial<TidepoolConfig>, RawSections> & {
   policy?: Partial<PolicyEngineConfig>;
@@ -109,6 +113,7 @@ export type RawConfig = Omit<Partial<TidepoolConfig>, RawSections> & {
   initiative?: Partial<InitiativeConfig>;
   schedule?: Partial<Omit<ScheduleConfig, 'defer'>> & { defer?: Partial<ScheduleConfig['defer']> };
   presence?: Partial<PresenceConfig>;
+  channels?: TidepoolConfig['channels'];
 };
 
 export interface ConfigIssue {
@@ -225,6 +230,7 @@ export function buildConfig(raw: RawConfig, environment: NodeJS.ProcessEnv = pro
       periods: raw.schedule?.periods ?? DEFAULT_SCHEDULE.periods,
     },
     presence: { ...DEFAULT_PRESENCE, ...raw.presence },
+    channels: raw.channels ?? {},
     initiative: {
       ...DEFAULT_INITIATIVE,
       ...raw.initiative,

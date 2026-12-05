@@ -3,7 +3,7 @@
  * 这里的结构一旦改动必须升 v 并提供迁移器（见 docs/adr/0002）。
  */
 
-export type Channel = 'qq' | 'mock';
+export type Channel = 'qq' | 'mock' | 'telegram';
 export type ChatType = 'private' | 'group';
 export type Capability = 'L0' | 'L1' | 'L2' | 'L3';
 export type MemoryKind = 'fact' | 'episode' | 'preference' | 'skill' | 'meme' | 'task';
@@ -55,6 +55,8 @@ export interface Message {
 
 /** 待发送的消息。 */
 export interface OutgoingMessage {
+  /** 从哪条通道来就回哪条；多通道时靠它路由，单通道可不填 */
+  channel?: Channel;
   chatType: ChatType;
   chatId: string;
   text: string;
