@@ -1,6 +1,6 @@
 {
   "name": "tidepool",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "Tidepool — a cost-aware personal AI assistant chassis for aging Linux hardware.",
