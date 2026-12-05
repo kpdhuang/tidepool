@@ -1,0 +1,8 @@
+[Unit]
+Description=Tidepool daily backup
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+ExecStart=@INSTALL_DIR@/scripts/backup.sh

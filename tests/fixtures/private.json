@@ -1,0 +1,24 @@
+[
+  {
+    "v": 1,
+    "id": "m_0001",
+    "channel": "mock",
+    "chatType": "private",
+    "chatId": "p_1000000001",
+    "senderId": "1000000001",
+    "text": "你还记得我是谁吗",
+    "mentions": [],
+    "at": "2026-12-01T00:00:00.000Z"
+  },
+  {
+    "v": 1,
+    "id": "m_0002",
+    "channel": "mock",
+    "chatType": "private",
+    "chatId": "p_1000000001",
+    "senderId": "1000000001",
+    "text": "!status",
+    "mentions": [],
+    "at": "2026-12-01T00:00:01.000Z"
+  }
+]
