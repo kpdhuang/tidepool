@@ -1,0 +1,7 @@
+[Unit]
+Description=WiFi failover check
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=@INSTALL_DIR@/scripts/wifi-failover.sh

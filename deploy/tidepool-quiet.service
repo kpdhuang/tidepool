@@ -1,0 +1,8 @@
+[Unit]
+Description=Tidepool night quiet profile (CPU/GPU throttle)
+After=multi-user.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash @INSTALL_DIR@/scripts/night-quiet.sh auto

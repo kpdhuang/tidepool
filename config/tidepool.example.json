@@ -1,0 +1,192 @@
+{
+  "ownerIds": [
+    "1000000001"
+  ],
+  "transport": {
+    "url": "ws://127.0.0.1:3001",
+    "accessToken": ""
+  },
+  "model": {
+    "baseUrl": "https://api.deepseek.com",
+    "model": "deepseek-chat",
+    "apiKey": "",
+    "pricePerMillion": {
+      "input": 2.16,
+      "output": 8.64,
+      "cacheHitInput": 0.0432
+    },
+    "strong": {
+      "model": "deepseek-v4-pro"
+    }
+  },
+  "storagePath": "data/memory.json",
+  "personaDir": "assets/persona",
+  "memoryLimit": 5,
+  "budgetChars": 3000,
+  "context": {
+    "recentLimit": 24,
+    "recentTtlMinutes": 45
+  },
+  "policy": {
+    "botId": "1000000002",
+    "aliases": [
+      "她"
+    ],
+    "dailyCostCny": 1,
+    "groupReplyOnMention": true,
+    "allowedGroups": [
+      "1000000001",
+      "1000000002"
+    ],
+    "quietHours": {
+      "from": "23:30",
+      "to": "07:30"
+    }
+  },
+  "proactive": {
+    "probability": 0.3,
+    "minWeight": 0.5
+  },
+  "vision": {
+    "provider": "ocr",
+    "model": "microsoft/Florence-2-base",
+    "baseUrl": "http://127.0.0.1:11435",
+    "apiKey": ""
+  },
+  "stickers": {
+    "enabled": true,
+    "threshold": 0.55,
+    "weights": {
+      "humor": 0.4,
+      "contrast": 0.3,
+      "replyability": 0.3
+    },
+    "replyChance": 0.35,
+    "coarse": {
+      "minBytes": 6000,
+      "maxBytes": 8000000,
+      "minSide": 120,
+      "maxSide": 4096,
+      "maxAspect": 3
+    },
+    "storePath": "data/stickers.json"
+  },
+  "speaker": {
+    "enabled": false,
+    "device": "pulse",
+    "volume": 70,
+    "pitch": 0,
+    "maxChars": 160,
+    "engine": "sherpa",
+    "preset": "moss",
+    "kokoroVoice": "zf_001",
+    "sherpaSpeaker": 100,
+    "sherpaUrl": "http://127.0.0.1:11436"
+  },
+  "adminIds": [],
+  "paths": {
+    "inbox": "data/dev-inbox.jsonl",
+    "audit": "data/audit.jsonl",
+    "proposals": "data/proposals.jsonl",
+    "interests": "data/interests.json",
+    "reminders": "data/reminders.json",
+    "reports": "data/reports",
+    "glossary": "data/glossary.json"
+  },
+  "asr": {
+    "ffmpegPath": "ffmpeg"
+  },
+  "bilibridge": {
+    "scriptPath": "scripts/bilibridge-search.mjs"
+  },
+  "net": {
+    "interface": "wlan0",
+    "probeUrl": "http://connect.rom.miui.com/generate_204"
+  },
+  "initiative": {
+    "enabled": true,
+    "dailyMax": 4,
+    "minGapMinutes": 120,
+    "silenceHours": 3,
+    "budgetSharePercent": 30,
+    "activeSuppressMinutes": 90
+  },
+  "personaName": "",
+  "schedule": {
+    "online": "07:30",
+    "offline": "23:30",
+    "weekend": "evening",
+    "periods": [
+      {
+        "name": "morning",
+        "from": "07:30",
+        "to": "09:30",
+        "tier": "fast",
+        "length": "short"
+      },
+      {
+        "name": "work_am",
+        "from": "09:30",
+        "to": "12:00",
+        "tier": "fast",
+        "length": "very_short",
+        "defer": true
+      },
+      {
+        "name": "lunch",
+        "from": "12:00",
+        "to": "13:30",
+        "tier": "strong",
+        "length": "normal"
+      },
+      {
+        "name": "gap",
+        "from": "13:30",
+        "to": "14:00",
+        "tier": "fast",
+        "length": "short"
+      },
+      {
+        "name": "work_pm",
+        "from": "14:00",
+        "to": "17:30",
+        "tier": "fast",
+        "length": "very_short",
+        "defer": true
+      },
+      {
+        "name": "commute",
+        "from": "17:30",
+        "to": "19:30",
+        "tier": "fast",
+        "length": "short"
+      },
+      {
+        "name": "evening",
+        "from": "19:30",
+        "to": "22:30",
+        "tier": "strong",
+        "length": "normal"
+      },
+      {
+        "name": "wind_down",
+        "from": "22:30",
+        "to": "23:30",
+        "tier": "fast",
+        "length": "very_short"
+      }
+    ],
+    "defer": {
+      "enabled": true,
+      "until": "17:30",
+      "maxPerBatch": 3,
+      "staleMinutes": 720
+    },
+    "microOffline": {
+      "enabled": true,
+      "windowsPerDay": 2,
+      "minMinutes": 20,
+      "maxMinutes": 50
+    }
+  }
+}
