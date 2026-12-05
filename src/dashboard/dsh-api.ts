@@ -3,7 +3,28 @@ import type { ExecFn } from './collect.js';
 import { defaultExec } from './collect.js';
 import { json } from './http.js';
 
-/** DSH 会话切换/地址查询，单独一个模块，避免主 server 继续膨胀。 */
+/** tailscale serve 暴露给 tailnet 的 HTTPS 端口，默认 8443。 */
+const DEFAULT_REMOTE_PORT = '8443';
+
+/** 从 `tailscale status --json` 里取本机 MagicDNS 名字；取不到就返回 null。 */
+function tailnetHostOf(text: string): string | null {
+  try {
+    const parsed = JSON.parse(text) as { Self?: { DNSName?: unknown } };
+    const name = parsed.Self?.DNSName;
+    if (typeof name !== 'string' || name === '') return null;
+    return name.replace(/\.$/, '');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * DSH 地址查询。
+ *
+ * 只查询、不切换：同一时间只应该有一个 `dsh web`，否则两个进程会抢同一个
+ * `session.lock`（flock），后打开的那个看到「当前会话已被占用」。所以这里
+ * 不再 pkill 另一边的实例，两个入口都指向同一个进程。
+ */
 export function handleDshApi(
   request: IncomingMessage,
   response: ServerResponse,
@@ -11,37 +32,29 @@ export function handleDshApi(
   deps: { exec?: ExecFn },
 ): boolean {
   const exec = deps.exec ?? defaultExec;
-
-  if (request.method === 'POST' && url.pathname === '/api/dsh/detach-local') {
-    if (request.headers['x-requested-with'] !== 'tidepool-dsh') {
-      json(response, 403, { ok: false, error: 'forbidden' });
-      return true;
-    }
-    exec('pkill', ['-f', 'dsh web --host 127\\.0\\.0\\.1 --port 0'])
-      .then(() => json(response, 200, { ok: true }))
-      .catch(() => json(response, 200, { ok: true }));
-    return true;
-  }
-
   if (request.method !== 'GET' || url.pathname !== '/api/dsh/url') return false;
+
+  const remotePort = process.env.TIDEPOOL_DSH_REMOTE_PORT ?? DEFAULT_REMOTE_PORT;
 
   Promise.all([
     exec('journalctl', ['-u', 'dsh-web', '-n', '5000', '--no-pager']),
-    exec('journalctl', ['-u', 'dsh-remote', '-n', '5000', '--no-pager']),
     exec('systemctl', ['is-active', 'dsh-web']).catch(() => ({ stdout: 'inactive', stderr: '' })),
+    exec('tailscale', ['status', '--json']).catch(() => ({ stdout: '', stderr: '' })),
   ])
-    .then(([local, remote, localState]) => {
+    .then(([local, localState, tailnet]) => {
       const localActive = localState.stdout.trim() === 'active';
       const localMatch = [...local.stdout.matchAll(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/g)].at(-1);
-      const remoteMatch = [...remote.stdout.matchAll(/http:\/\/[0-9.]+:(\d+)\/\?token=([\w-]+)/g)].at(-1);
-      if ((!localActive || localMatch === undefined) && remoteMatch === undefined) {
+      const port = localMatch?.[1];
+      const token = localMatch?.[2];
+      if (!localActive || port === undefined || token === undefined) {
         json(response, 404, { ok: false, error: 'dsh url not found' });
         return;
       }
+      const host = tailnetHostOf(tailnet.stdout);
       json(response, 200, {
         ok: true,
-        url: localActive ? localMatch?.[0] ?? null : null,
-        remoteUrl: remoteMatch === undefined ? null : `http://tailnet.example.ts.net:${remoteMatch[1]}/?token=${remoteMatch[2]}`,
+        url: `http://127.0.0.1:${port}/?token=${token}`,
+        remoteUrl: host === null ? null : `https://${host}:${remotePort}/?token=${token}`,
       });
     })
     .catch((error: unknown) => json(response, 500, { ok: false, error: String(error) }));
