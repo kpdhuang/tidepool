@@ -363,3 +363,50 @@ test('设备接口：无 token 401，有 token 返回状态', async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await rm(root, { recursive: true, force: true });
 });
+
+test('HTTP：DSH 地址给出本机与 tailnet 两个入口', async () => {
+  const root = await makeRoot();
+  const exec = async (file: string, args: string[]) => {
+    if (file === 'journalctl') {
+      return { stdout: 'dsh web: http://127.0.0.1:39349/?token=tok_abc-123\n', stderr: '' };
+    }
+    if (file === 'systemctl') return { stdout: 'active\n', stderr: '' };
+    if (file === 'tailscale') {
+      return { stdout: JSON.stringify({ Self: { DNSName: 'kiosk-host.tailnet.test.' } }), stderr: '' };
+    }
+    return { stdout: '', stderr: '' };
+  };
+  const server = createDashboardServer({ root, exec, fetchImpl: fakeFetch, now: () => NOW });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+
+  const ok = await fetch(`${base}/api/dsh/url`);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), {
+    ok: true,
+    url: 'http://127.0.0.1:39349/?token=tok_abc-123',
+    remoteUrl: 'https://kiosk-host.tailnet.test:8443/?token=tok_abc-123',
+  });
+
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await rm(root, { recursive: true, force: true });
+});
+
+test('HTTP：dsh-web 未运行时 DSH 地址 404', async () => {
+  const root = await makeRoot();
+  const exec = async (file: string, args: string[]) => {
+    if (file === 'systemctl') return { stdout: 'inactive\n', stderr: '' };
+    return { stdout: '', stderr: '' };
+  };
+  const server = createDashboardServer({ root, exec, fetchImpl: fakeFetch, now: () => NOW });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+
+  const missing = await fetch(`${base}/api/dsh/url`);
+  assert.equal(missing.status, 404);
+
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await rm(root, { recursive: true, force: true });
+});

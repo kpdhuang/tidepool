@@ -9,6 +9,14 @@ export const MARKUP = `<header>
   </div>
 </header>
 <button class="qq-banner" id="qqBanner" type="button" hidden>QQ 掉登录了 · 点这里扫码</button>
+<div class="qr-kiosk" id="qrKiosk" hidden>
+  <button class="qr-kiosk-close" id="qrKioskClose" type="button">✕ 关闭</button>
+  <div class="qr-kiosk-inner">
+    <h2 id="qrKioskTitle">QQ 掉登录了</h2>
+    <img id="qrKioskImg" alt="QQ 登录二维码">
+    <div class="qr-kiosk-tip" id="qrKioskTip">用手机 QQ 扫；二维码会自己更新</div>
+  </div>
+</div>
 <main>
   <div class="dash">
   <section class="cards" id="stats"></section>
@@ -135,6 +143,7 @@ export const MARKUP = `<header>
       <section><h3>QQ 登录</h3>
         <div class="set-row"><button class="send-btn" id="setQqLogin" type="button">打开 NapCat 登录页</button><button class="send-btn" id="setQqQr" type="button">刷新二维码</button><span class="hint" id="setQqLoginState">掉登录时在这里扫码</span></div>
         <img class="qr-img" id="setQr" alt="QQ 登录二维码" hidden>
+        <div class="qr-modal" id="qrModal" hidden><img id="qrModalImg" alt="QQ 登录二维码（放大）"></div>
       </section>
       <section><h3>WiFi</h3>
         <div class="hint" id="setWifiState">读取中…</div>

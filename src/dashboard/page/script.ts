@@ -554,9 +554,21 @@ export const SCRIPT = `(function () {
   if ($('deviceClose')) $('deviceClose').addEventListener('click', function () { $('deviceModal').hidden = true; });
   if ($('deviceSend')) $('deviceSend').addEventListener('click', deviceSend);
 
+  // DSH 入口：固定指向唯一的 dsh web。重复点 D 只聚焦已有的标签页，
+  // 不再开第二个实例——两个 dsh web 会抢同一个 session.lock。
   function dshOpen() {
-    // 先同步开一个空白页，避免异步 fetch 之后被弹窗拦截
-    var win = window.open('about:blank', '_blank');
+    // 先同步拿/开一个命名标签页，避免异步 fetch 之后被弹窗拦截
+    var win = window.open('', 'tidepool-dsh');
+    var blank = true;
+    try {
+      blank = win === null || win.closed || win.location.href === 'about:blank';
+    } catch (e) {
+      blank = false; // 跨源读不到地址，说明里面已经是 DSH
+    }
+    if (!blank) {
+      try { win.focus(); } catch (e) { /* 忽略 */ }
+      return;
+    }
     showSpeech('正在打开 DSH…', true, 8000);
     fetch('/api/dsh/url', { cache: 'no-store' })
       .then(function (r) { return r.json(); })
@@ -573,11 +585,7 @@ export const SCRIPT = `(function () {
           showSpeech('DSH 地址为空');
           return;
         }
-        // 从手机切入远程 DSH 时，自动断掉本机会话，保证只有一个在跑
-        if (!local) {
-          fetch('/api/dsh/detach-local', { method: 'POST', headers: { 'x-requested-with': 'tidepool-dsh' } }).catch(function () {});
-        }
-        if (win) win.location.href = url;
+        if (win && !win.closed) win.location.href = url;
         else location.href = url;
       })
       .catch(function () {
@@ -819,18 +827,71 @@ export const SCRIPT = `(function () {
       }
     }).catch(function () { setHint('setQqLoginState', '打开失败'); });
   });
+  // ---- 二维码：自动跟随 NapCat 换码（约 2 分钟一次）+ 点击放大 ----
+  var qrStamp = 0;
+  var qrTimer = null;
+  function paintQr(src) {
+    var img = $('setQr');
+    if (!img) return;
+    img.hidden = false;
+    img.src = src;
+    var kioskImg = $('qrKioskImg');
+    if (kioskImg) kioskImg.src = src;
+    var modal = $('qrModal');
+    if (modal && !modal.hidden) {
+      var big = $('qrModalImg');
+      if (big) big.src = src;
+    }
+  }
+  function pullQr() {
+    if (document.hidden) return;
+    fetch('/api/qq/qr.meta', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (meta) {
+      if (!meta || meta.ok !== true) {
+        if (qrStamp !== -1) {
+          qrStamp = -1;
+          setHint('setQqLoginState', '还没有二维码：NapCat 没启动或没登录');
+        }
+        return;
+      }
+      if (meta.mtime === qrStamp) return;
+      qrStamp = meta.mtime;
+      paintQr('/api/qq/qr.png?t=' + meta.mtime);
+      setHint('setQqLoginState', '二维码已是最新，用手机 QQ 扫（点图可放大）');
+    }).catch(function () {});
+  }
+  function startQrPolling() {
+    if (qrTimer !== null) return;
+    pullQr();
+    qrTimer = setInterval(pullQr, 3000);
+  }
+  function openQrModal() {
+    var img = $('setQr');
+    var modal = $('qrModal');
+    if (!img || !modal || img.hidden) return;
+    var big = $('qrModalImg');
+    if (big) big.src = img.src;
+    modal.hidden = false;
+  }
+  function closeQrModal() {
+    var modal = $('qrModal');
+    if (modal) modal.hidden = true;
+  }
   function refreshQr() {
     postJson('/api/admin/action', { action: 'qq-qr' }).then(function () {
-      var img = $('setQr');
-      if (img) {
-        img.hidden = false;
-        img.src = '/api/qq/qr.png?t=' + Date.now();
-      }
-      setHint('setQqLoginState', '二维码已刷新，用手机 QQ 扫');
+      startQrPolling();
+      pullQr();
     }).catch(function () { setHint('setQqLoginState', '二维码获取失败'); });
   }
+  if ($('qrKioskClose')) $('qrKioskClose').addEventListener('click', dismissQrKiosk);
+  if ($('qrKiosk')) $('qrKiosk').addEventListener('click', function (ev) {
+    if (ev.target === this) dismissQrKiosk();   // 点背景也关
+  });
+  if ($('setQr')) $('setQr').addEventListener('click', openQrModal);
+  if ($('qrModal')) $('qrModal').addEventListener('click', closeQrModal);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeQrModal(); dismissQrKiosk(); } });
   if ($('setQqQr')) $('setQqQr').addEventListener('click', refreshQr);
   if ($('setQqLogin')) $('setQqLogin').addEventListener('click', refreshQr);
+  startQrPolling();
   if ($('memoryExpand')) $('memoryExpand').addEventListener('click', function () {
     if (memoryOpen) {
       memoryOpen = false;
@@ -877,6 +938,32 @@ export const SCRIPT = `(function () {
   }
   var qqDownSince = 0;
   var loginNeeded = false;
+  var qrKioskMode = 'off';
+  var qrKioskDismissed = false;
+  function dismissQrKiosk() {
+    qrKioskDismissed = true;
+    var box = $('qrKiosk');
+    if (box) box.hidden = true;
+  }
+  // 屏幕看板：掉登录时铺大图，风控时只给提示（这时扫码没用）
+  function showQrKiosk(mode, title) {
+    var box = $('qrKiosk');
+    if (!box) return;
+    if (mode === 'off') {
+      qrKioskMode = 'off'; qrKioskDismissed = false; box.hidden = true; return;
+    }
+    if (mode !== qrKioskMode) { qrKioskMode = mode; qrKioskDismissed = false; }
+    if (qrKioskDismissed) return;
+    var show = true;
+    box.hidden = !show;
+    var heading = $('qrKioskTitle');
+    if (heading && title) heading.textContent = title;
+    if (!show) return;
+    var small = $('setQr');
+    var big = $('qrKioskImg');
+    if (small && big && !small.hidden) big.src = small.src;
+    if (mode === 'login') pullQr();
+  }
   function updateQqBanner(qq) {
     var banner = $('qqBanner');
     if (!banner) return;
@@ -897,11 +984,18 @@ export const SCRIPT = `(function () {
       if (data && data.risk) {
         banner.textContent = 'QQ 账号被风控 · 需手机 QQ 验证后恢复';
         banner.hidden = false;
+        showQrKiosk('risk', 'QQ 账号被风控');
+        var tip = $('qrKioskTip');
+        if (tip) tip.textContent = '先去手机 QQ 完成安全验证，再回来扫码';
       } else if (loginNeeded) {
         banner.textContent = 'QQ 掉登录了 · 点这里扫码';
         banner.hidden = false;
+        showQrKiosk('login', 'QQ 掉登录了，扫这个');
+        var tip2 = $('qrKioskTip');
+        if (tip2) tip2.textContent = '用手机 QQ 扫；二维码会自己更新';
       } else if (qqDownSince === 0) {
         banner.hidden = true;
+        showQrKiosk('off');
       }
     }).catch(function () {});
   }

@@ -13,6 +13,27 @@ const execFileAsync = promisify(execFile);
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+let lastQrSyncAt = 0;
+
+/**
+ * 从 NapCat 容器里拉最新二维码。
+ * 4 秒内只拉一次：前端每 3 秒轮询，不节流会不停起 docker 进程。
+ */
+async function syncQrFromNapcat(root: string): Promise<boolean> {
+  const now = Date.now();
+  if (now - lastQrSyncAt < 4_000) return true;
+  lastQrSyncAt = now;
+  const target = join(root, 'data', 'qq-qr.png');
+  const tmp = join(root, 'data', 'qq-qr.png.tmp');
+  try {
+    await execFileAsync('docker', ['cp', 'napcat:/app/napcat/cache/qrcode.png', tmp], { timeout: 3_000 });
+    await rename(tmp, target);   // 原子替换：并发读不会读到半个文件
+    return true;
+  } catch {
+    return false;               // 容器没跑 / 还没出码：退回用旧文件
+  }
+}
+
 interface AdminResult {
   ok: boolean;
   output: string;
@@ -274,12 +295,27 @@ export function handleSettings(
 
   if (request.method === 'GET' && url.pathname === '/api/qq/qr.png') {
     void (async () => {
+      await syncQrFromNapcat(root);
       try {
         const png = await readFile(join(root, 'data', 'qq-qr.png'));
         response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
         response.end(png);
       } catch {
         json(response, 404, { ok: false });
+      }
+    })();
+    return true;
+  }
+
+  // 前端靠这个判断“码换没换”，避免每 2 秒重新下载一遍图片
+  if (request.method === 'GET' && url.pathname === '/api/qq/qr.meta') {
+    void (async () => {
+      const synced = await syncQrFromNapcat(root);
+      try {
+        const info = await stat(join(root, 'data', 'qq-qr.png'));
+        json(response, 200, { ok: true, mtime: Math.round(info.mtimeMs), synced });
+      } catch {
+        json(response, 200, { ok: false });
       }
     })();
     return true;

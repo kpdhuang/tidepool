@@ -245,6 +245,18 @@ body.kiosk .row{padding:6px 0}
 .hint{color:rgba(255,255,255,.5);font-size:.76em;line-height:1.6}
 .qq-banner{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:75;background:rgba(180,40,40,.92);color:#fff;border:0;border-radius:999px;padding:8px 18px;font:inherit;font-size:14px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 .qq-banner[hidden]{display:none}
-.qr-img{width:180px;height:180px;image-rendering:pixelated;border-radius:12px;background:#fff;padding:6px;align-self:center}
+.qr-img{width:180px;height:180px;image-rendering:pixelated;border-radius:12px;background:#fff;padding:6px;align-self:center;cursor:zoom-in}
+.qr-modal{position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.qr-modal[hidden]{display:none}
+.qr-modal img{width:min(78vw,78vh);height:auto;background:#fff;padding:16px;border-radius:16px;image-rendering:pixelated}
 .mini-btn{margin-left:8px;font-size:.6em;padding:2px 8px;border-radius:8px;border:1px solid rgba(127,214,255,.3);background:rgba(127,214,255,.08);color:#9fdcff;cursor:pointer;font-family:inherit}
+/* 屏幕看板：掉登录时直接铺一张大二维码，不用进设置 */
+.qr-kiosk{position:fixed;inset:0;z-index:3000;background:rgba(8,10,14,.94);display:flex;align-items:center;justify-content:center}
+.qr-kiosk[hidden]{display:none}
+.qr-kiosk-inner{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;padding:24px}
+.qr-kiosk-inner h2{margin:0;font-size:1.2em;color:#f2f5fa}
+.qr-kiosk img{width:min(56vh,56vw);height:auto;background:#fff;padding:16px;border-radius:18px;image-rendering:pixelated}
+.qr-kiosk-tip{color:#9aa4b2;font-size:.6em}
+.qr-kiosk-close{position:absolute;top:20px;right:24px;font-size:.55em;padding:8px 18px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#e8eef7;cursor:pointer;font-family:inherit}
+.qr-kiosk-close:hover{background:rgba(255,255,255,.16)}
 `;
