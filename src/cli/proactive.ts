@@ -1,0 +1,143 @@
+import { readFile } from 'node:fs/promises';
+import type { AgentEvent } from '../app/event-store.js';
+import { bootstrapFromEnv } from '../app/bootstrap.js';
+import {
+  buildInitiativePrompt,
+  checkGate,
+  pickInitiative,
+  type InitiativeCandidate,
+} from '../app/initiative.js';
+import { rankMemories } from '../memory/rank.js';
+import { dayKey } from '../core/time.js';
+import { sendPrivate } from './qq-send.js';
+
+/**
+ * 主动性引擎（每 30 分钟由 timer 触发一次）：
+ * 收集候选（静默 / 记忆 / 没答的问题）→ 过闸门 → 挑一个 → 生成一句话 → 私聊发送。
+ * 闸门和打分都在 app/initiative.ts，这里只做取数和副作用。
+ */
+const configPath = process.env.TIDEPOOL_CONFIG ?? 'config/tidepool.json';
+const { config, clock, policy, model, events: eventStore, storage, recentStore } =
+  await bootstrapFromEnv(configPath);
+const now = clock.now();
+const owner = config.ownerIds[0];
+
+function exit(message: string): never {
+  console.log(message);
+  process.exit(0);
+}
+
+if (owner === undefined) exit('未配置 ownerIds');
+
+// 1. 读事件：预算、今天主动过几次、上次主动、主人最后说话时间
+let events: AgentEvent[] = [];
+try {
+  const raw = await readFile(config.eventsPath, 'utf8');
+  events = raw
+    .split('\n')
+    .filter((line) => line.trim().length > 0)
+    .map((line) => JSON.parse(line) as AgentEvent);
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+}
+
+const today = dayKey(now);
+const todayEvents = events.filter((event) => dayKey(new Date(event.at)) === today);
+const spentToday = todayEvents.reduce((sum, event) => sum + (event.costCny ?? 0), 0);
+const initiatives = todayEvents.filter(
+  (event) => event.type === 'proactive' && (event.reason ?? '').startsWith('initiative:'),
+);
+const lastInitiatedAt = events
+  .filter((event) => event.type === 'proactive')
+  .map((event) => Date.parse(event.at))
+  .filter((ts) => !Number.isNaN(ts))
+  .sort((a, b) => b - a)[0];
+const lastOwnerMessageAt = todayEvents
+  .concat(events.filter((event) => dayKey(new Date(event.at)) !== today))
+  .filter((event) => (event.type === 'turn' || event.type === 'ignore') && event.chatId === owner)
+  .map((event) => Date.parse(event.at))
+  .filter((ts) => !Number.isNaN(ts))
+  .sort((a, b) => b - a)[0];
+
+// 2. 闸门
+const activity = policy.activityAt(now);
+const gate = checkGate({
+  now,
+  config: config.initiative,
+  quiet: activity.level === 'quiet',
+  initiatedToday: initiatives.length,
+  ...(lastInitiatedAt !== undefined ? { lastInitiatedAt } : {}),
+  spentTodayCny: spentToday,
+  initiativeSpentCny: initiatives.reduce((sum, event) => sum + (event.costCny ?? 0), 0),
+  dailyCostCny: config.policy.dailyCostCny,
+  ...(lastOwnerMessageAt !== undefined ? { lastOwnerMessageAt } : {}),
+});
+if (!gate.ok) exit(`不主动：${gate.reason}`);
+
+// 3. 候选
+const candidates: InitiativeCandidate[] = [];
+
+if (lastOwnerMessageAt !== undefined) {
+  const hours = (now.getTime() - lastOwnerMessageAt) / 3_600_000;
+  if (hours >= config.initiative.silenceHours) {
+    candidates.push({
+      source: 'silence',
+      material: `${hours.toFixed(1)} 小时`,
+      weight: Math.min(0.9, 0.3 + hours / 24),
+    });
+  }
+}
+
+const records = await storage.query({ limit: 10_000, minWeight: 0 });
+const memories = rankMemories(records, { limit: 10, now }).filter(
+  (record) => record.weight >= (config.proactive?.minWeight ?? 0.5),
+);
+const memory = memories[Math.floor(Math.random() * memories.length)];
+if (memory !== undefined) {
+  candidates.push({ source: 'memory', material: memory.text.slice(0, 120), weight: 0.55 });
+}
+
+// 上次她问过但主人没回的问题（2 小时以前的，避免刚问就追）
+const recent = await recentStore.load(owner, now.getTime());
+const lastAsked = [...recent].reverse().find(
+  (line) =>
+    line.self === true &&
+    /[?？]\s*$/.test(line.text) &&
+    now.getTime() - line.at > 2 * 3_600_000,
+);
+if (lastAsked !== undefined) {
+  candidates.push({ source: 'unfinished', material: lastAsked.text.slice(0, 80), weight: 0.7 });
+}
+
+const chosen = pickInitiative(candidates);
+if (chosen === null) exit('没有值得主动说的候选');
+
+// 4. 生成
+const prompt = buildInitiativePrompt(chosen);
+const result = await model.complete({
+  messages: [
+    { role: 'system', content: prompt.system },
+    { role: 'user', content: prompt.user },
+  ],
+  budgetTokens: 120,
+  capability: 'L2',
+});
+const text = result.text.trim().slice(0, 120);
+if (text.length === 0) exit('模型没有给出内容');
+
+// 5. 发送 + 记账 + 记进短期上下文
+const code = await sendPrivate(config.transport, owner, text);
+console.log(`已发送: retcode=${code} source=${chosen.source} text=${text}`);
+if (code !== 0) exit('发送失败');
+
+await eventStore.append({
+  type: 'proactive',
+  chatId: owner,
+  capability: 'L2',
+  reason: `initiative:${chosen.source}`,
+  costCny: result.usage.costCny,
+  promptTokens: result.usage.promptTokens,
+  completionTokens: result.usage.completionTokens,
+});
+const previous = await recentStore.load(owner, now.getTime());
+await recentStore.save(owner, [...previous, { at: Date.now(), text, self: true }]);

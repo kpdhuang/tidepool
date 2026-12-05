@@ -1,0 +1,10 @@
+[Unit]
+Description=Tidepool evening report to owner
+After=tidepool.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+EnvironmentFile=@INSTALL_DIR@/.env
+ExecStart=/usr/bin/node dist/src/cli/evening-report.js

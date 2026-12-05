@@ -1,0 +1,24 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 打白纸包
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          NAME="tidepool-$VERSION"
+          mkdir -p release
+          git archive --format=tar.gz --prefix="$NAME/" -o "release/$NAME.tar.gz" HEAD
+          (cd release && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
+      - name: 创建 Release
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/*.tar.gz release/*.tar.gz.sha256 \
+            --title "$GITHUB_REF_NAME" --notes-file docs/RELEASE_NOTES.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
