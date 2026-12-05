@@ -1,0 +1,9 @@
+[Unit]
+Description=Check late replies every 2 minutes
+
+[Timer]
+OnCalendar=*-*-* 09..22:00/2:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

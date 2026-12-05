@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly self-audit until 22:00
+
+[Timer]
+RandomizedDelaySec=20
+OnCalendar=hourly
+Persistent=false
+
+[Install]
+WantedBy=timers.target

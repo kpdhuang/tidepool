@@ -1,0 +1,12 @@
+[Unit]
+Description=Tidepool web ingest (search public info into global memory)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@INSTALL_DIR@
+EnvironmentFile=@INSTALL_DIR@/.env
+ExecStart=/usr/bin/node dist/src/cli/web-ingest.js
