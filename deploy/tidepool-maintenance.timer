@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly Tidepool self-maintenance
+
+[Timer]
+RandomizedDelaySec=20
+OnCalendar=*-*-* 08:10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

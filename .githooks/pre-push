@@ -1,0 +1,11 @@
+#!/bin/bash
+# 每次 push 前强制过隐私闸门；规则见 PRIVACY.md。
+set -u
+cd "$(dirname "$0")/.."
+echo "[privacy] 推送前检查（规则：PRIVACY.md）"
+if ! bash scripts/privacy-check.sh --push; then
+  echo ""
+  echo "推送被拦下：发现疑似隐私信息。"
+  echo "先读 PRIVACY.md，修完再推；不要用 --no-verify 绕过。"
+  exit 1
+fi

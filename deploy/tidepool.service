@@ -1,0 +1,16 @@
+[Unit]
+Description=Tidepool QQ bridge
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+EnvironmentFile=@INSTALL_DIR@/.env
+ExecStart=/usr/bin/node dist/src/main.js
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
