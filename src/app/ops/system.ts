@@ -42,8 +42,9 @@ export async function net(ctx: OpsContext): Promise<OpsResult> {
     `IP：${ip || '无'}`,
     `外网：${code === '204' ? '通（204）' : `不通（${code || 'fail'}）`}`,
   ];
-  if (ssid === 'Campus-WiFi') {
-    lines.push(code === '204' ? '其他网络：已认证可用' : '其他网络：连接但门户未放行');
+  // 不写死具体网络名：任何非空 SSID 都报门户状态，换学校/换热点都不用改代码
+  if (ssid !== '' && code !== '204') {
+    lines.push('门户：连接但未放行');
   }
   return { ok: true, text: lines.join('\n') };
 }
