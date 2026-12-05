@@ -1,0 +1,7 @@
+[Unit]
+Description=Tidepool night maintenance (images/logs/caches)
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=@INSTALL_DIR@/scripts/night-maintenance.sh

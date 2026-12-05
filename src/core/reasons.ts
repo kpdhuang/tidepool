@@ -1,0 +1,68 @@
+/**
+ * 原因码唯一真源：decision-text 的标签表必须覆盖这里每一个码。
+ * 新增原因码时先加到这里，再补中文标签；漏一个编译期就会报错。
+ */
+export const REASON_CODES = [
+  'owner-command',
+  'owner-question',
+  'owner-chat',
+  'owner-followup',
+  'owner-group-casual',
+  'group-called',
+  'topic-follow',
+  'topic-follow-miss',
+  'casual-miss',
+  'peak-mention-only',
+  'quiet-hours',
+  'budget-exhausted',
+  'rate-limited',
+  'argument-avoid',
+  'unfamiliar-group',
+  'boundary-topic',
+  'stranger-silent',
+  'group-not-allowed',
+  'command-not-owner',
+  'owner-autonomy',
+  'ops',
+  'offpeak-casual',
+  'offline-hours',
+  'work-hours',
+  'risk-paused',
+  'defer-queued',
+  'missed',
+  'away',
+  'waking',
+  'topic-closed',
+  'stranger-blocked',
+  'conservative-silent',
+  'proactive',
+  'curiosity',
+  'consolidate',
+  'paused',
+  'duplicate',
+  'daily-cap',
+  'image-cap',
+  'link-cap',
+  'chat-hourly',
+  'burst-cap',
+  'per-minute',
+  'chat-gap',
+  'min-gap',
+  'send-failed',
+  'superseded',
+  'teleop-lease',
+  'needs-confirmation',
+  'battery-low',
+  'bad-params',
+  'offline',
+  'hourly-limit',
+  'daily-limit',
+  'duration-too-long',
+  'no-wait-realtime',
+] as const;
+
+export type ReasonCode = (typeof REASON_CODES)[number];
+
+export function isReasonCode(value: string): value is ReasonCode {
+  return (REASON_CODES as readonly string[]).includes(value);
+}

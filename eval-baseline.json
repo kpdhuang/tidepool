@@ -1,0 +1,139 @@
+{
+  "v": 1,
+  "generatedAt": "2026-12-05T18:40:17.169Z",
+  "totals": {
+    "steps": 26,
+    "matched": 26,
+    "falseReply": 0,
+    "falseSilence": 0,
+    "lowConfidenceSilence": 5
+  },
+  "scenarios": [
+    {
+      "id": "peak-group-not-called",
+      "total": 2,
+      "matched": 2,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "group-called",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "owner-private-question",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "offpeak-casual-miss",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "quiet-hours",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "stranger-private",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "group-not-allowed",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "humanize-miss",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "budget-exhausted",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "group-called-by-owner",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "defer-work-question",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "owner-group-followup",
+      "total": 2,
+      "matched": 2,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "topic-closed",
+      "total": 4,
+      "matched": 4,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "spam-offpeak",
+      "total": 3,
+      "matched": 3,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "same-sentence-different-relations",
+      "total": 2,
+      "matched": 2,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "boundary-private-info",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "owner-private-sensitive",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    },
+    {
+      "id": "silence-regret-boost",
+      "total": 1,
+      "matched": 1,
+      "falseReply": 0,
+      "falseSilence": 0
+    }
+  ]
+}
