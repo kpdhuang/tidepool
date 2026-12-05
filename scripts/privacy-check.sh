@@ -27,7 +27,7 @@ bad = []
 for line in sys.stdin:
     for num in re.findall(r"\b[1-9][0-9]{9}\b", line):
         n = int(num)
-        if num.startswith("100000000") or 1400000000 <= n <= 2000000000:
+        if 1000000000 <= n <= 1000000099 or 1400000000 <= n <= 2000000000:
             continue
         bad.append(line[:160].strip())
         break
