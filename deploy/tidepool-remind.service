@@ -1,0 +1,10 @@
+[Unit]
+Description=Tidepool reminder delivery
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=HOME=@HOME@
+WorkingDirectory=@INSTALL_DIR@
+EnvironmentFile=@INSTALL_DIR@/.env
+ExecStart=/usr/bin/flock -n /tmp/tidepool-remind.lock /usr/bin/node dist/src/cli/remind.js

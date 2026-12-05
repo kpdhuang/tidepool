@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tidepool.local/contracts/memory-record.schema.json",
+  "title": "MemoryRecord",
+  "description": "一条记忆。v=1。结构变化必须升 v 并提供迁移器（ADR-0002）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "text", "kind", "tags", "weight", "source", "status", "createdAt", "updatedAt"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "text": { "type": "string", "minLength": 1, "maxLength": 8192 },
+    "kind": { "enum": ["fact", "episode", "preference", "skill", "meme"] },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "weight": { "type": "number", "minimum": 0, "maximum": 1 },
+    "source": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "status": { "enum": ["active", "archived"] },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" }
+  }
+}
