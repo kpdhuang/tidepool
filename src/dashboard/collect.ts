@@ -188,7 +188,7 @@ export async function collectSummary(deps: DashboardDeps = {}): Promise<Dashboar
     await cachedExec(exec, deps, servicesCache)('systemctl', [
       'is-active',
       'tidepool',
-      'dsh-remote',
+      'dsh-web',
     ])
   )
     .trim()

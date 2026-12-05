@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fromOneBotEvent, parseCqAt, toOneBotAction } from '../src/adapters/onebot/map.js';
+import { fromOneBotEvent, parseCqAt, replyIdOf, toOneBotAction } from '../src/adapters/onebot/map.js';
 import { OneBotTransport, type WebSocketLike } from '../src/adapters/onebot/transport.js';
 import type { Message } from '../src/core/types.js';
 
@@ -204,4 +204,124 @@ test('语音 segment 会映射到 voices', () => {
   assert.ok(message);
   assert.equal(message?.voices?.length, 1);
   assert.equal(message?.voices?.[0]?.url, 'https://example.com/a.silk');
+});
+
+test('引用回复的 reply segment 能取到 id，且不进正文', () => {
+  const event = {
+    ...privateEvent,
+    message: [
+      { type: 'reply', data: { id: '9001' } },
+      { type: 'text', data: { text: '这是啥' } },
+    ],
+  };
+  assert.equal(replyIdOf(event), '9001');
+  assert.equal(fromOneBotEvent(event, { now: () => new Date('2026-12-01T00:00:00.000Z') })?.text, '这是啥');
+});
+
+test('CQ 码字符串里的 reply 也不进正文', () => {
+  const event = { ...privateEvent, message: '[CQ:reply,id=9001]这是啥' };
+  assert.equal(replyIdOf(event), '9001');
+  assert.equal(fromOneBotEvent(event, { now: () => new Date('2026-12-01T00:00:00.000Z') })?.text, '这是啥');
+});
+
+test('传输层用 get_msg 把被引用的那句话补进正文', async () => {
+  const socket = new FakeSocket();
+  const transport = new OneBotTransport({
+    url: 'ws://127.0.0.1:3001',
+    createSocket: () => socket,
+    reconnectDelayMs: 0,
+    requestTimeoutMs: 200,
+    now: () => new Date('2026-12-01T00:00:00.000Z'),
+  });
+  const received: Message[] = [];
+  transport.onMessage((message) => {
+    received.push(message);
+  });
+
+  await transport.start();
+  socket.emit('message', {
+    data: JSON.stringify({
+      ...privateEvent,
+      message: [
+        { type: 'reply', data: { id: '9001' } },
+        { type: 'text', data: { text: '这是啥' } },
+      ],
+    }),
+  });
+  const call = socket.sent.find((frame) => frame.includes('get_msg'));
+  assert.ok(call, '应该发出 get_msg');
+  const echo = (JSON.parse(call) as { echo: string }).echo;
+
+  socket.emit('message', {
+    data: JSON.stringify({
+      echo,
+      status: 'ok',
+      retcode: 0,
+      data: {
+        message: [{ type: 'text', data: { text: '在看伊莫S2实机，就冲那个潮音群岛' } }],
+        sender: { card: '鱼鱼' },
+      },
+    }),
+  });
+  for (let i = 0; i < 10 && received.length === 0; i += 1) await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(received.length, 1);
+  assert.equal(received[0]?.text, '这是啥 [引用 鱼鱼：在看伊莫S2实机，就冲那个潮音群岛]');
+  await transport.stop();
+});
+
+test('get_msg 超时也不挡消息', async () => {
+  const socket = new FakeSocket();
+  const transport = new OneBotTransport({
+    url: 'ws://127.0.0.1:3001',
+    createSocket: () => socket,
+    reconnectDelayMs: 0,
+    requestTimeoutMs: 20,
+    now: () => new Date('2026-12-01T00:00:00.000Z'),
+  });
+  const received: Message[] = [];
+  transport.onMessage((message) => {
+    received.push(message);
+  });
+  await transport.start();
+  socket.emit('message', {
+    data: JSON.stringify({
+      ...privateEvent,
+      message: [
+        { type: 'reply', data: { id: '9001' } },
+        { type: 'text', data: { text: '这是啥' } },
+      ],
+    }),
+  });
+  for (let i = 0; i < 20 && received.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(received[0]?.text, '这是啥');
+  await transport.stop();
+});
+
+test('正在输入：私聊发 set_input_status，群聊跳过', async () => {
+  const socket = new FakeSocket();
+  const transport = new OneBotTransport({
+    url: 'ws://127.0.0.1:3001',
+    createSocket: () => socket,
+    reconnectDelayMs: 0,
+    requestTimeoutMs: 30,
+    now: () => new Date('2026-12-01T00:00:00.000Z'),
+  });
+  await transport.start();
+
+  await transport.setTyping('1000000001', 'private', true);
+  const started = socket.sent.find((frame) => frame.includes('set_input_status'));
+  assert.ok(started !== undefined, '私聊应该发 set_input_status');
+  assert.ok(started.includes('"event_type":1'));
+  assert.ok(started.includes('1000000001'));
+
+  await transport.setTyping('1000000001', 'private', false);
+  const stopped = socket.sent.filter((frame) => frame.includes('set_input_status')).at(-1);
+  assert.ok(stopped?.includes('"event_type":2'));
+
+  const before = socket.sent.length;
+  await transport.setTyping('1000000003', 'group', true);
+  assert.equal(socket.sent.length, before, '群聊不该白发这个动作');
+
+  await transport.stop();
 });

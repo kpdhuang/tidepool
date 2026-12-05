@@ -14,6 +14,7 @@ function asId(value: unknown): string | undefined {
 
 const CQ_AT = /\[CQ:at,qq=([^,\]]+)[^\]]*\]/g;
 const CQ_IMAGE = /\[CQ:image,([^\]]*)\]/g;
+const CQ_REPLY = /\[CQ:reply,id=([^,\]]+)[^\]]*\]/g;
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
@@ -56,7 +57,8 @@ function parseContent(content: unknown): { text: string; mentions: string[]; ima
       }
       return '';
     });
-    return { ...parseCqAt(withoutImages), images, voices: [] };
+    // 引用回复的 CQ 码不进正文，单独由 replyIdOf 取
+    return { ...parseCqAt(withoutImages.replace(CQ_REPLY, '')), images, voices: [] };
   }
   if (!Array.isArray(content)) return { text: '', mentions: [], images: [], voices: [] };
 
@@ -96,6 +98,44 @@ function parseContent(content: unknown): { text: string; mentions: string[]; ima
     }
   }
   return { text: text.trim(), mentions, images, voices };
+}
+
+/**
+ * 取「这条消息引用了哪条消息」的 id。
+ * NapCat 发来的引用是一个 reply segment（或字符串消息里的 [CQ:reply,id=...]），
+ * 只带被引用消息的 id，正文要另外用 get_msg 查。
+ */
+export function replyIdOf(event: unknown): string | undefined {
+  const record = asRecord(event);
+  if (record === undefined) return undefined;
+  const content = record['message'];
+  if (typeof content === 'string') {
+    const match = new RegExp(CQ_REPLY.source).exec(content);
+    return match?.[1];
+  }
+  if (!Array.isArray(content)) return undefined;
+  for (const raw of content) {
+    const segment = asRecord(raw);
+    if (segment?.['type'] !== 'reply') continue;
+    return asId(asRecord(segment['data'])?.['id']);
+  }
+  return undefined;
+}
+
+/** 只取正文（get_msg 返回的 message 字段用它转成文字）。 */
+export function textOfContent(content: unknown): string {
+  return parseContent(content).text;
+}
+
+/** 把 get_msg 的响应整理成「谁：说了什么」；拿不到正文时返回 undefined。 */
+export function quotedExcerpt(payload: unknown): { who?: string; text: string } | undefined {
+  const data = asRecord(asRecord(payload)?.['data']);
+  if (data === undefined) return undefined;
+  const text = textOfContent(data['message']).replace(/\s+/g, ' ').trim();
+  if (text.length === 0) return undefined;
+  const sender = asRecord(data['sender']);
+  const who = asString(sender?.['card']) ?? asString(sender?.['nickname']);
+  return { ...(who !== undefined ? { who } : {}), text: text.slice(0, 120) };
 }
 
 export interface OneBotMappingOptions {

@@ -88,11 +88,9 @@ export async function scanHealth(options: { exec?: HealthExec; skipTests?: boole
     detail: `${bind}:8090 ${bindOk ? 'listening' : 'missing'}`,
   });
 
-  // DSH 可能只跑远程实例（手机用），因此两个里有一个 active 就算健康
-  const dshLocal = await exec('systemctl', ['is-active', 'dsh-web']);
-  const dshRemote = await exec('systemctl', ['is-active', 'dsh-remote']);
-  const dshActive =
-    dshLocal.stdout.trim() === 'active' ? 'dsh-web' : dshRemote.stdout.trim() === 'active' ? 'dsh-remote' : '';
+  // 只有一个 dsh web：本地 127.0.0.1:39349，tailnet 由 tailscale serve 反代到同一进程。
+  const dsh = await exec('systemctl', ['is-active', 'dsh-web']);
+  const dshActive = dsh.stdout.trim() === 'active' ? 'dsh-web' : '';
   checks.push({
     name: 'service:dsh',
     ok: dshActive.length > 0,

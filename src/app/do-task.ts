@@ -8,6 +8,8 @@ export interface DoTaskDeps {
   transport: TransportPort;
   clock: ClockPort;
   autonomy?: (task: string) => Promise<AutonomyResult>;
+  /** 发出去之后回填短期上下文，不然她下一轮会忘了自己说过什么 */
+  onSent?: (text: string) => void;
 }
 
 export interface DoTaskResult {
@@ -27,11 +29,13 @@ export async function runDoTask(
   task: string,
 ): Promise<DoTaskResult | null> {
   if (task.length === 0) {
+    const usageText = '用法：!do <任务>';
     await deps.transport.send({
       chatType: message.chatType,
       chatId: message.chatId,
-      text: '用法：!do <任务>',
+      text: usageText,
     });
+    deps.onSent?.(usageText);
     return null;
   }
 
@@ -41,6 +45,7 @@ export async function runDoTask(
     chatId: message.chatId,
     text: '行，我去弄。',
   });
+  deps.onSent?.('行，我去弄。');
 
   let result: AutonomyResult;
   try {
@@ -65,6 +70,7 @@ export async function runDoTask(
     chatId: message.chatId,
     text: result.text,
   });
+  deps.onSent?.(result.text);
 
   return { startedAt, text: result.text, usage: result.usage, steps: result.steps };
 }

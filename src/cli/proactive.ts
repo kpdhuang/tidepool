@@ -158,5 +158,3 @@ await governor.record('private', owner, text);
 if (chosen.source === 'intent' && dueIntent !== undefined) {
   await intentStore.mark(dueIntent.id, 'done');
 }
-const previous = await recentStore.load(owner, now.getTime());
-await recentStore.save(owner, [...previous, { at: Date.now(), text, self: true }]);

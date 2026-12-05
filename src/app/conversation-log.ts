@@ -2,7 +2,7 @@ import { isOwner, type PolicyConfig } from '../core/policy.js';
 import type { ChatType, Message } from '../core/types.js';
 import type { ClockPort } from '../ports/clock.js';
 import type { RecentLine } from '../ports/context.js';
-import { RECENT_LIMIT, RECENT_TTL_MS, type RecentStore } from './recent-store.js';
+import { RECENT_LIMIT, RECENT_TTL_MS, mergeRecentLines, type RecentStore } from './recent-store.js';
 
 export interface ConversationLogOptions {
   clock: ClockPort;
@@ -36,7 +36,6 @@ export class ConversationLog {
   private readonly lines = new Map<string, RecentLine[]>();
   /** 每个会话是群聊还是私聊，私聊时用来挑出「群里刚发生的事」 */
   private readonly kinds = new Map<string, ChatType>();
-  private readonly hydrated = new Set<string>();
   private readonly seen = new Set<string>();
   private writes: Promise<void> = Promise.resolve();
   private readonly limit: number;
@@ -53,20 +52,18 @@ export class ConversationLog {
     this.dedupeLimit = options.dedupeLimit ?? DEDUPE_LIMIT;
   }
 
-  /** 第一次见到这个会话时，把落盘的记录读回来。 */
+  /**
+   * 把落盘记录并进内存。**每次收到消息都调用**，不是只读一次：
+   * proactive / dev-relay 等是另一个进程，它们刚说完的话只有落盘文件里有。
+   */
   async hydrate(chatId: string, kind?: ChatType): Promise<void> {
     if (kind !== undefined) this.kinds.set(chatId, kind);
-    if (this.hydrated.has(chatId)) return;
-    this.hydrated.add(chatId);
     const store = this.options.store;
     if (store === undefined) return;
     try {
       const loaded = await store.load(chatId, this.options.clock.now().getTime());
       if (loaded.length === 0) return;
-      const merged = [...loaded, ...(this.lines.get(chatId) ?? [])]
-        .sort((a, b) => a.at - b.at)
-        .slice(-this.limit);
-      this.lines.set(chatId, merged);
+      this.lines.set(chatId, mergeRecentLines([loaded, this.lines.get(chatId) ?? []], this.limit));
     } catch (error) {
       console.error('[agent] 短期记录读取失败:', error);
     }
@@ -95,7 +92,7 @@ export class ConversationLog {
   }
 
   /** 她自己发出去的话也要进记录，不然会忘了自己刚说过什么。 */
-  appendSelf(message: Message, text: string): void {
+  appendSelf(message: { chatId: string }, text: string): void {
     const trimmed = text.trim();
     if (trimmed.length === 0) return;
     this.push(message.chatId, {
@@ -159,8 +156,9 @@ export class ConversationLog {
     const store = this.options.store;
     if (store === undefined) return;
     const snapshot = [...(this.lines.get(chatId) ?? [])];
+    // merge 不是覆盖：模型想几秒的这段时间里，proactive 可能刚又往同一个文件写了话。
     this.writes = this.writes
-      .then(() => store.save(chatId, snapshot))
+      .then(() => store.merge(chatId, snapshot))
       .catch((error: unknown) => {
         console.error('[agent] 短期记录落盘失败:', error);
       });

@@ -270,15 +270,15 @@ export class PolicyEngine {
   }
 
   private followUpMs(): number {
-    return this.config.followUpMs ?? 300_000;
+    return this.config.followUpMs ?? 600_000;
   }
 
   private maxEngagedTurns(): number {
-    return this.config.maxEngagedTurns ?? 8;
+    return this.config.maxEngagedTurns ?? 12;
   }
 
   private followUpProbability(): number {
-    return this.config.followUpProbability ?? 0.85;
+    return this.config.followUpProbability ?? 0.9;
   }
 
   /** 被叫后的 60 秒内，允许顺着当前话题接；没有新消息就自然过期。 */

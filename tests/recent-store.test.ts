@@ -56,3 +56,29 @@ test('会话 id 里的奇怪字符不会逃出目录', async () => {
   const loaded = await store.load('../evil', 1);
   assert.equal(loaded.length, 1);
 });
+
+test('merge 不会盖掉另一个进程刚写的话', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-recent-'));
+  const agentSide = new RecentStore({ dir });
+  const proactiveSide = new RecentStore({ dir });
+  const now = 10_000;
+
+  await agentSide.save('c', [{ id: 'a', at: 1, who: '名乃', text: '在吗' }]);
+  await proactiveSide.merge('c', [{ at: 2, self: true, text: '刚发的视频' }], now);
+  await agentSide.merge('c', [{ id: 'b', at: 3, who: '名乃', text: '这是啥' }], now);
+
+  const loaded = await agentSide.load('c', now);
+  assert.deepEqual(
+    loaded.map((line) => line.text),
+    ['在吗', '刚发的视频', '这是啥'],
+  );
+});
+
+test('merge 对同一行去重', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-recent-'));
+  const store = new RecentStore({ dir });
+  const line = { at: 5, text: '同一句', self: true };
+  await store.merge('c', [line]);
+  await store.merge('c', [line]);
+  assert.equal((await store.load('c', 5)).length, 1);
+});

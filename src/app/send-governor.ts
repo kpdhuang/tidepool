@@ -37,14 +37,14 @@ export const DEFAULT_GOVERNOR: GovernorConfig = {
   perMinute: 2,
   burstMax: 12,
   burstWindowMs: 10 * 60_000,
-  dailyCap: 150,
+  dailyCap: 300,
   dedupeMs: 7 * 24 * 3_600_000,
   minDedupeChars: 8,
   pausedFlags: ['data/qq-flapping', 'data/qq-risk-controlled'],
   pausedTtlMs: 6 * 3_600_000,
   imageWindow: 20,
   linkWindow: 20,
-  chatHourlyCap: { private: 40, group: 4 },
+  chatHourlyCap: { private: 40, group: 12 },
 };
 
 interface SendState {

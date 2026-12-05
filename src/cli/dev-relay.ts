@@ -64,6 +64,7 @@ const runAgent = async (text: string): Promise<string> => {
 const result = await processDevInbox({
   inboxPath,
   runAgent,
+  // sendPrivate 负责回填短期上下文，这里不用再记一遍
   send: (text) => sendPrivate(config.transport, owner, text),
   audit: new AuditLog(`${process.cwd()}/data/audit.jsonl`),
 });

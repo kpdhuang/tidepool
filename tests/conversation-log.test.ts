@@ -113,3 +113,38 @@ test('重启后私聊仍能读回群里的短期记录', async () => {
   await second.hydrate('g1', 'group');
   assert.deepEqual(second.groupLines().map((line) => line.text), ['群里的旧话']);
 });
+
+test('别的进程刚说的话，下一次 hydrate 能看见，而且不会被覆盖', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-log-'));
+  const clock = new StepClock();
+  const store = new RecentStore({ dir });
+  const log = new ConversationLog({ clock, identity, store });
+
+  await log.hydrate(owner, 'private');
+  log.appendIncoming(message({ id: 'a', chatType: 'private', chatId: owner, senderId: owner, text: '在吗' }));
+  await log.flush();
+
+  // proactive CLI 是另一个进程，往同一个文件里写了一句主动消息
+  clock.advance(1_000);
+  const proactiveSide = new RecentStore({ dir });
+  await proactiveSide.merge(owner, [{ at: clock.now().getTime(), self: true, text: '在看伊莫S2实机' }]);
+
+  // 下一条消息进来时会重新读盘——这句必须出现在上下文里
+  await log.hydrate(owner, 'private');
+  assert.deepEqual(
+    log.linesOf(owner).map((line) => line.text),
+    ['在吗', '在看伊莫S2实机'],
+  );
+
+  // 再回一句，落盘也不能把 proactive 那行盖掉
+  clock.advance(1_000);
+  log.appendIncoming(message({ id: 'b', chatType: 'private', chatId: owner, senderId: owner, text: '这是啥' }));
+  await log.flush();
+
+  const reopened = new ConversationLog({ clock, identity, store });
+  await reopened.hydrate(owner, 'private');
+  assert.deepEqual(
+    reopened.linesOf(owner).map((line) => line.text),
+    ['在吗', '在看伊莫S2实机', '这是啥'],
+  );
+});
