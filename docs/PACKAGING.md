@@ -57,4 +57,4 @@ scripts/install.sh --dry-run           # 看要装什么
 
 - 版本号来自 `package.json`
 - 包内 `MANIFEST.sha256` 是每个文件的校验和，`*.tar.gz.sha256` 是整包校验
-- CI 里 `.github/workflows/release.yml` 在打 tag 时用同样的 `git archive` 流程产出附件
+- CI 里 `.github/workflows/release.yml` 在打 tag 时**直接调用 `scripts/package.sh`**，所以线上附件和本地产物一致（都带 `MANIFEST.sha256`）
