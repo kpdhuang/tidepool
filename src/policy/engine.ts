@@ -1,0 +1,343 @@
+import type { Capability, Message } from '../core/types.js';
+import type { ClockPort } from '../ports/clock.js';
+import type {
+  ActivitySnapshot,
+  ModelTier,
+  PolicyEngineConfig,
+  RouteDecision,
+} from './types.js';
+import { DEFAULT_POLICY_CONFIG } from './types.js';
+
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+/** 取指定时区的「当天第几分钟」，用于价格窗口与静默时段。 */
+export function minuteOfDay(date: Date, timezone: string): number {
+  let formatter = formatterCache.get(timezone);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: timezone,
+      hourCycle: 'h23',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    formatterCache.set(timezone, formatter);
+  }
+  const parts = formatter.formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  return hour * 60 + minute;
+}
+
+export function parseClock(value: string): number {
+  const [hour, minute] = value.split(':');
+  const h = Number(hour);
+  const m = Number(minute);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) throw new Error(`非法时间: ${value}`);
+  return h * 60 + m;
+}
+
+/** 支持跨午夜，例如 22:00 → 06:00。 */
+export function inWindow(minute: number, from: string, to: string): boolean {
+  const start = parseClock(from);
+  const end = parseClock(to);
+  return start <= end ? minute >= start && minute < end : minute >= start || minute < end;
+}
+
+export function nameMentioned(text: string, aliases: readonly string[]): boolean {
+  const normalized = text.trim();
+  return aliases.some((alias) => alias.length > 0 && normalized.includes(alias));
+}
+
+const QUESTION_HINTS = [
+  '吗', '怎么', '为什么', '如何', '能不能', '是不是', '多少', '哪',
+  '谁', '什么', '几点', '行不行', '有没有', '可不可以',
+];
+
+export function looksLikeQuestion(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return false;
+  return /[?？]\s*$/.test(trimmed) || QUESTION_HINTS.some((hint) => trimmed.includes(hint));
+}
+
+export function isMentioned(message: Message, botId: string): boolean {
+  return botId.length > 0 && message.mentions.includes(botId);
+}
+
+export interface PolicyEngineDeps {
+  clock?: ClockPort;
+  /** 注入随机数，测试才能复现「谷底接话」 */
+  random?: () => number;
+}
+
+export interface DecideInput {
+  message: Message;
+  capability: Capability;
+  spentTodayCny: number;
+}
+
+/**
+ * 策略引擎：价格窗口、静默时段、称呼识别、限流、决策，全在一个门面后面。
+ * Agent 只依赖 decide()，不关心里面怎么算。
+ */
+export class PolicyEngine {
+  private readonly config: PolicyEngineConfig;
+  private readonly clock: ClockPort;
+  private readonly random: () => number;
+  private readonly casualHistory = new Map<string, number[]>();
+  private readonly engagedUntil = new Map<string, number>();
+  private readonly engagedTurns = new Map<string, number>();
+
+  constructor(config: PolicyEngineConfig = DEFAULT_POLICY_CONFIG, deps: PolicyEngineDeps = {}) {
+    this.config = config;
+    this.clock = deps.clock ?? { now: () => new Date() };
+    this.random = deps.random ?? Math.random;
+  }
+
+  activityAt(now: Date = this.clock.now()): ActivitySnapshot {
+    const minute = minuteOfDay(now, this.config.timezone);
+    const quiet = this.config.quietHours;
+    if (quiet !== undefined && inWindow(minute, quiet.from, quiet.to)) {
+      return {
+        level: 'quiet',
+        label: 'quiet-hours',
+        priceMultiplier: 1,
+        profile: this.config.profiles.peak,
+        minuteOfDay: minute,
+      };
+    }
+
+    const weekday = new Intl.DateTimeFormat('en-GB', {
+      timeZone: this.config.timezone,
+      weekday: 'short',
+    }).format(now);
+    const isWeekday = !['Sat', 'Sun'].includes(weekday);
+    const window = this.config.priceCalendar.find(
+      (w) => inWindow(minute, w.from, w.to) && (w.weekdaysOnly !== true || isWeekday),
+    );
+    const priceMultiplier = window?.multiplier ?? 0.5;
+    const level = priceMultiplier < 0.75 ? 'offpeak' : 'peak';
+    return {
+      level,
+      label: window?.label ?? 'offpeak',
+      priceMultiplier,
+      profile: this.config.profiles[level],
+      minuteOfDay: minute,
+    };
+  }
+
+  /** 群白名单：未配置或为空时不做限制。 */
+  isGroupAllowed(chatId: string): boolean {
+    const allowed = this.config.allowedGroups;
+    return allowed === undefined || allowed.length === 0 || allowed.includes(chatId);
+  }
+
+  decide(input: DecideInput): RouteDecision {
+    const now = this.clock.now();
+    const activity = this.activityAt(now);
+    return {
+      ...this.route(input, now, activity),
+      context: {
+        activity: activity.level,
+        label: activity.label,
+        multiplier: activity.priceMultiplier,
+      },
+    };
+  }
+
+  private route(input: DecideInput, now: Date, activity: ActivitySnapshot): RouteDecision {
+    const { message, capability, spentTodayCny } = input;
+    const exhausted = spentTodayCny >= this.config.dailyCostCny;
+    const budgets = this.config.budgets;
+    const nowMs = now.getTime();
+
+    // 0. 群白名单：不在名单里的群一律沉默（连主人指令也不执行）
+    if (message.chatType === 'group' && !this.isGroupAllowed(message.chatId)) {
+      return { action: 'ignore', budgetTokens: 0, reason: 'group-not-allowed' };
+    }
+
+    // 1. 运维通道：永远放行
+    if (capability === 'L3') {
+      return { action: 'model', tier: 'strong', budgetTokens: budgets.strong, reason: 'owner-command' };
+    }
+
+    // 2. 主人私聊：不受峰谷影响。
+    //    群里峰价只认 @/她；谷价给一点自主跟随话题的概率。
+    if (capability === 'L2') {
+      if (exhausted) return { action: 'ignore', budgetTokens: 0, reason: 'budget-exhausted' };
+      if (message.chatType === 'group') {
+        const ownerCalled =
+          this.config.groupReplyOnMention &&
+          (isMentioned(message, this.config.botId) || nameMentioned(message.text, this.config.aliases));
+        if (!ownerCalled) {
+          // 刚被主人叫过：窗口内的下一句是接着说，不是「随机主动接话」，别用概率把它丢掉。
+          const engaged = (this.engagedUntil.get(message.chatId) ?? 0) > nowMs;
+          if (engaged) {
+            const turns = this.engagedTurns.get(message.chatId) ?? 0;
+            if (turns >= this.maxEngagedTurns()) {
+              this.engagedUntil.delete(message.chatId);
+              this.engagedTurns.delete(message.chatId);
+              return { action: 'ignore', budgetTokens: 0, reason: 'topic-closed' };
+            }
+            if (this.tryAcquire(message.chatId, now, activity.profile.maxPerHour, 0)) {
+              this.engagedTurns.set(message.chatId, turns + 1);
+              this.engagedUntil.set(message.chatId, nowMs + this.followUpMs());
+              return {
+                action: 'model',
+                tier: looksLikeQuestion(message.text) ? 'strong' : 'fast',
+                budgetTokens: budgets.fast,
+                reason: 'owner-followup',
+              };
+            }
+          }
+          if (activity.level !== 'offpeak') {
+            return {
+              action: 'ignore',
+              budgetTokens: 0,
+              reason: activity.level === 'quiet' ? 'quiet-hours' : 'peak-mention-only',
+            };
+          }
+          if (this.random() >= activity.profile.casualProbability) {
+            return { action: 'ignore', budgetTokens: 0, reason: 'casual-miss' };
+          }
+          if (!this.tryAcquire(message.chatId, now, activity.profile.maxPerHour)) {
+            return { action: 'ignore', budgetTokens: 0, reason: 'rate-limited' };
+          }
+          return {
+            action: 'model',
+            tier: activity.profile.tier,
+            budgetTokens: budgets.fast,
+            reason: 'owner-group-casual',
+          };
+        }
+        this.engagedUntil.set(message.chatId, nowMs + this.followUpMs());
+        this.engagedTurns.set(message.chatId, 0);
+      }
+      if (looksLikeQuestion(message.text)) {
+        return { action: 'model', tier: 'strong', budgetTokens: budgets.strong, reason: 'owner-question' };
+      }
+      return { action: 'model', tier: 'fast', budgetTokens: budgets.fast, reason: 'owner-chat' };
+    }
+
+    // 3. 群聊：被 @ 或叫名字是职责，任何时段都回
+    const called =
+      message.chatType === 'group' &&
+      this.config.groupReplyOnMention &&
+      (isMentioned(message, this.config.botId) || nameMentioned(message.text, this.config.aliases));
+
+    if (called) {
+      if (exhausted) return { action: 'ignore', budgetTokens: 0, reason: 'budget-exhausted' };
+      this.engagedUntil.set(message.chatId, nowMs + this.followUpMs());
+      this.engagedTurns.set(message.chatId, 0);
+      return {
+        action: 'model',
+        tier: activity.profile.tier,
+        budgetTokens: budgets.fast,
+        reason: 'group-called',
+      };
+    }
+
+    if (message.chatType !== 'group') {
+      return { action: 'ignore', budgetTokens: 0, reason: 'stranger-silent' };
+    }
+
+    const follow = this.followUpDecision(message, now, activity, budgets);
+    if (follow !== undefined) return follow;
+
+    // 4. 没被叫：只有谷底才可能主动接话
+    if (activity.level === 'quiet') {
+      return { action: 'ignore', budgetTokens: 0, reason: 'quiet-hours' };
+    }
+    if (exhausted) {
+      return { action: 'ignore', budgetTokens: 0, reason: 'budget-exhausted' };
+    }
+    if (activity.level !== 'offpeak') {
+      return { action: 'ignore', budgetTokens: 0, reason: 'peak-mention-only' };
+    }
+    if (this.random() >= activity.profile.casualProbability) {
+      return { action: 'ignore', budgetTokens: 0, reason: 'casual-miss' };
+    }
+    if (!this.tryAcquire(message.chatId, now, activity.profile.maxPerHour)) {
+      return { action: 'ignore', budgetTokens: 0, reason: 'rate-limited' };
+    }
+
+    const scaled = Math.round(budgets.fast / Math.max(0.1, activity.priceMultiplier));
+    return {
+      action: 'model',
+      tier: activity.profile.tier,
+      budgetTokens: Math.min(budgets.strong, scaled),
+      reason: 'offpeak-casual',
+    };
+  }
+
+  private followUpMs(): number {
+    return this.config.followUpMs ?? 300_000;
+  }
+
+  private maxEngagedTurns(): number {
+    return this.config.maxEngagedTurns ?? 8;
+  }
+
+  private followUpProbability(): number {
+    return this.config.followUpProbability ?? 0.85;
+  }
+
+  /** 被叫后的 60 秒内，允许顺着当前话题接；没有新消息就自然过期。 */
+  private followUpDecision(
+    message: Message,
+    now: Date,
+    activity: ActivitySnapshot,
+    budgets: Record<ModelTier, number>,
+  ): RouteDecision | undefined {
+    if (message.chatType !== 'group') return undefined;
+    const nowMs = now.getTime();
+    const until = this.engagedUntil.get(message.chatId) ?? 0;
+    if (until <= nowMs) {
+      this.engagedUntil.delete(message.chatId);
+      this.engagedTurns.delete(message.chatId);
+      return undefined;
+    }
+    // 窗口内每条新消息都把窗口续上：话题还在继续就别提前退场
+    this.engagedUntil.set(message.chatId, nowMs + this.followUpMs());
+    const turns = this.engagedTurns.get(message.chatId) ?? 0;
+    if (turns >= this.maxEngagedTurns()) {
+      this.engagedUntil.delete(message.chatId);
+      this.engagedTurns.delete(message.chatId);
+      return { action: 'ignore', budgetTokens: 0, reason: 'topic-closed' };
+    }
+    if (this.random() >= this.followUpProbability()) {
+      return { action: 'ignore', budgetTokens: 0, reason: 'topic-follow-miss' };
+    }
+    if (!this.tryAcquire(message.chatId, now, activity.profile.maxPerHour)) {
+      return { action: 'ignore', budgetTokens: 0, reason: 'rate-limited' };
+    }
+    this.engagedTurns.set(message.chatId, turns + 1);
+    return {
+      action: 'model',
+      tier: activity.profile.tier,
+      budgetTokens: budgets.fast,
+      reason: 'topic-follow',
+    };
+  }
+
+  private tryAcquire(
+    chatId: string,
+    now: Date,
+    maxPerHour: number,
+    minIntervalMs: number = this.config.minIntervalMs,
+  ): boolean {
+    const cutoff = now.getTime() - 3_600_000;
+    const history = (this.casualHistory.get(chatId) ?? []).filter((ts) => ts > cutoff);
+    const last = history[history.length - 1];
+    if (history.length >= maxPerHour) {
+      this.casualHistory.set(chatId, history);
+      return false;
+    }
+    if (last !== undefined && now.getTime() - last < minIntervalMs) {
+      this.casualHistory.set(chatId, history);
+      return false;
+    }
+    history.push(now.getTime());
+    this.casualHistory.set(chatId, history);
+    return true;
+  }
+}
