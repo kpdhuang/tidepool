@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- **修复登录后被静默**：net-heal 把「快速登录尝试」也算作 flapping，新号登录后立刻写 `qq-flapping`，
+  governor 暂停发送，私聊被 `risk-paused` 静默。现在只把「账号已离线」算 flapping，并清掉误判标记。
 - **QQ 协议端抽象**：dashboard 不再硬编码 NapCat，新增 `QqBackend` 接口（二维码同步/读取/重启/版本）；
   NapCat 适配器保留现有行为，SnowLuma 先占位。文档见 [docs/QQ-BACKEND.md](docs/QQ-BACKEND.md)，`TIDEPOOL_QQ_BACKEND` 切换。
 - **bot 换号自动校正**：Message 带 OneBot `self_id`，Agent 首次见到新号会更新 `botId` 与策略引擎，
