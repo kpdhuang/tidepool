@@ -1,22 +1,19 @@
-import { readFile, writeFile } from 'node:fs/promises';
 import { bootstrapFromEnv } from '../app/bootstrap.js';
-import { humanizeReply } from '../app/reply-style.js';
-import { collectWebContext } from '../app/web-context.js';
-import { BingSearch } from '../adapters/web-search.js';
-import type { Message } from '../core/types.js';
-import type { RecentLine } from '../ports/context.js';
+import { LocalChat } from '../composition/local-chat.js';
 
 /**
  * 单机试聊：不经过 QQ，直接走同一套人格 / 记忆 / 上下文。
+ * 读总记忆+群记忆；聊过的内容会写进长期记忆（QQ 侧也能检索到）。
  * 用法：node dist/src/cli/local-chat.js "想说的话"
  *      node dist/src/cli/local-chat.js --reset
  */
-const file = process.env.LOCAL_CHAT_FILE ?? 'data/local-chat.json';
 const args = process.argv.slice(2);
+const runtime = await bootstrapFromEnv();
+const chat = new LocalChat(runtime);
 
 if (args[0] === '--reset') {
-  await writeFile(file, '[]');
-  console.log('本地对话已清空');
+  await chat.reset();
+  console.log('本地对话已清空（长期记忆不动）');
   process.exit(0);
 }
 
@@ -26,43 +23,6 @@ if (text.length === 0) {
   process.exit(1);
 }
 
-const { models, storage, context } = await bootstrapFromEnv();
-const memories = await storage.query({ limit: 8 });
-let lines: RecentLine[] = [];
-try {
-  lines = JSON.parse(await readFile(file, 'utf8')) as RecentLine[];
-} catch {
-  lines = [];
-}
-
-const now = new Date();
-const message: Message = {
-  v: 1,
-  id: `local_${now.getTime()}`,
-  channel: 'qq',
-  chatType: 'private',
-  chatId: 'local',
-  senderId: 'local-owner',
-  text,
-  mentions: [],
-  at: now.toISOString(),
-};
-
-const webResults = await collectWebContext(text, new BingSearch());
-const messages = context.build({
-  message,
-  capability: 'L2',
-  memories,
-  transcript: lines.slice(-40),
-  now,
-  senderRole: 'owner',
-  ...(webResults !== undefined ? { webResults } : {}),
-});
-
-const result = await models.resolve('strong').complete({ messages, budgetTokens: 400, capability: 'L2' });
-const reply = humanizeReply(result.text).trim();
-console.log(`她：${reply}`);
-console.log(`(本地试聊 · ${result.usage.promptTokens}p/${result.usage.completionTokens}c · ¥${result.usage.costCny.toFixed(6)})`);
-
-lines = [...lines, { at: now.getTime(), who: '主人', text }, { at: now.getTime() + 1, text: reply }].slice(-40);
-await writeFile(file, JSON.stringify(lines, null, 2));
+const result = await chat.chat(text);
+console.log(`她：${result.reply}`);
+console.log(`(本地试聊 · ¥${result.costCny.toFixed(6)})`);
