@@ -915,6 +915,11 @@ export const SCRIPT = `(function () {
       setHint('setQqLoginState', 'QQ 已登录，不需要扫码');
       return;
     }
+    if (lastQqState === 'cooling') {
+      var mins = Math.max(1, Math.ceil(lastCooldownMs / 60000));
+      setHint('setQqLoginState', 'QQ 冷却中，还剩约 ' + mins + ' 分钟；先把号放一放，别连续扫码');
+      return;
+    }
     qrArmed = true;
     qrStamp = -1;
     setHint('setQqLoginState', '正在重新登录，稍等二维码…');
@@ -980,6 +985,8 @@ export const SCRIPT = `(function () {
   }
   var qqDownSince = 0;
   var loginNeeded = false;
+  var lastQqState = null;
+  var lastCooldownMs = 0;
   var qrKioskMode = 'off';
   var qrKioskDismissed = false;
   function dismissQrKiosk() {
@@ -1021,9 +1028,18 @@ export const SCRIPT = `(function () {
   function pollLoginNeeded() {
     fetch('/api/qq/status').then(function (r) { return r.json(); }).then(function (data) {
       loginNeeded = !!(data && data.loginNeeded);
+      lastQqState = (data && data.state) || null;
+      lastCooldownMs = (data && data.cooldownRemainingMs) || 0;
       var banner = $('qqBanner');
       if (!banner) return;
-      if (data && data.risk) {
+      if (lastQqState === 'cooling' && lastCooldownMs > 0) {
+        var mins = Math.max(1, Math.ceil(lastCooldownMs / 60000));
+        banner.textContent = 'QQ 冷却中 · 约剩 ' + mins + ' 分钟 · 先别扫码';
+        banner.hidden = false;
+        showQrKiosk('off');
+        var tipCool = $('qrKioskTip');
+        if (tipCool) tipCool.textContent = '刚被踢下线，先冷却再登录，降低二次风控概率';
+      } else if (data && data.risk) {
         banner.textContent = 'QQ 账号被风控 · 需手机 QQ 验证后恢复';
         banner.hidden = false;
         showQrKiosk('risk', 'QQ 账号被风控');

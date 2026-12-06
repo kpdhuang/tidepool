@@ -9,6 +9,7 @@ import { json, readBody } from './http.js';
 import { wsEndpoint } from '../adapters/onebot/endpoint.js';
 import { homedir } from 'node:os';
 import { defaultQqBackend } from './qq-backend.js';
+import { readQqState, resolveQqState } from '../app/qq-state.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -280,7 +281,28 @@ export function handleSettings(
       } catch {
         risk = false;
       }
-      json(response, 200, { loginNeeded, risk, connected });
+      const stateFile = await readQqState(root);
+      let kickedAt: number | undefined;
+      try {
+        const raw = (await readFile(join(root, 'data', 'qq-kicked-at'), 'utf8')).trim();
+        const value = Number(raw);
+        kickedAt = Number.isFinite(value) ? value : undefined;
+      } catch {
+        kickedAt = undefined;
+      }
+      const stateSnapshot = resolveQqState({ connected, loginNeeded, risk, now: Date.now(), ...(kickedAt !== undefined ? { kickedAt } : {}) });
+      json(response, 200, {
+        loginNeeded,
+        risk,
+        connected,
+        state: connected ? 'logged-in' : (stateFile?.state ?? stateSnapshot.state),
+        cooldownUntil: stateFile?.cooldownUntil ?? stateSnapshot.cooldownUntil,
+        cooldownRemainingMs:
+          (stateFile?.cooldownUntil ?? stateSnapshot.cooldownUntil) !== undefined
+            ? Math.max(0, (stateFile?.cooldownUntil ?? stateSnapshot.cooldownUntil ?? 0) - Date.now())
+            : 0,
+        stateReason: stateSnapshot.reason,
+      });
     })();
     return true;
   }
