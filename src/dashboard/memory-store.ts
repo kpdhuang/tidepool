@@ -1,4 +1,4 @@
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export interface MemoryRow {
@@ -28,6 +28,27 @@ export async function saveMemoryDoc(root: string, doc: MemoryDoc): Promise<void>
   const tmp = `${file}.dash.tmp`;
   await writeFile(tmp, JSON.stringify(doc, null, 2), { encoding: 'utf8', mode: 0o600 });
   await rename(tmp, file);
+}
+
+/** 群记忆条数：dashboard 只显示总记忆，这里提示还有多少条只在群里可见。 */
+export async function countGroupMemory(root: string): Promise<number> {
+  try {
+    const dir = join(root, 'data', 'memory', 'groups');
+    const files = await readdir(dir);
+    let count = 0;
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue;
+      try {
+        const doc = JSON.parse(await readFile(join(dir, file), 'utf8')) as { records?: unknown[] };
+        if (Array.isArray(doc.records)) count += doc.records.length;
+      } catch {
+        // 坏文件跳过
+      }
+    }
+    return count;
+  } catch {
+    return 0;
+  }
 }
 
 /** 关键词检索：空查询返回最近 60 条，按创建时间倒序。 */

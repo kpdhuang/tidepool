@@ -6,7 +6,7 @@ import { PAGE_HTML } from './page.js';
 import { assetUrl, loadAsset, readOwnedImage, saveOwnedImage } from './asset-store.js';
 import { assetPath, sniffImage } from './assets.js';
 import { json, readBody, send } from './http.js';
-import { loadMemoryDoc, saveMemoryDoc, searchMemory, type MemoryRow } from './memory-store.js';
+import { countGroupMemory, loadMemoryDoc, saveMemoryDoc, searchMemory, type MemoryRow } from './memory-store.js';
 import { loadDecisions } from './decisions.js';
 import { collectRisk } from './risk.js';
 import { runCommand } from './terminal.js';
@@ -231,8 +231,8 @@ export function createDashboardServer(deps: DashboardDeps = {}): Server {
 
     if (request.method === 'GET' && url.pathname === '/api/memory') {
       const query = url.searchParams.get('q') ?? '';
-      searchMemory(root, query)
-        .then((rows) => json(response, 200, { query, count: rows.length, items: rows }))
+      Promise.all([searchMemory(root, query), countGroupMemory(root)])
+        .then(([rows, groupsCount]) => json(response, 200, { query, count: rows.length, items: rows, groupsCount }))
         .catch((error: unknown) => json(response, 500, { error: String(error) }));
       return;
     }

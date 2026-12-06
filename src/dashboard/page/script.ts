@@ -944,7 +944,8 @@ export const SCRIPT = `(function () {
     this.textContent = '收起';
     fetch('/api/memory').then(function (r) { return r.json(); }).then(function (data) {
       var items = data.items || [];
-      $('memory').innerHTML = '<div class="small muted">最近 ' + items.length + ' 条记忆</div>' +
+      $('memory').innerHTML = '<div class="small muted">总记忆 ' + items.length + ' 条' +
+        (data.groupsCount ? ' · 另有 ' + data.groupsCount + ' 条群记忆（只在对应群可见）' : '') + '</div>' +
         '<div class="list" style="max-height:46vh">' + memRows(items) + '</div>';
     });
   });
