@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { promisify } from 'node:util';
@@ -273,13 +273,24 @@ export function handleSettings(
 
   if (request.method === 'GET' && url.pathname === '/api/qq/status') {
     void (async () => {
+      const snapshot = deps.qq === undefined ? undefined : await deps.qq.snapshot().catch(() => undefined);
+      const connected = snapshot?.connected === true;
       let loginNeeded = false;
-      try {
-        // net-heal 每 3 分钟会刷新这个标记；超过 15 分钟说明它已经过期（例如自愈停了），别误报扫码
-        const info = await stat(join(root, 'data', 'qq-login-needed'));
-        loginNeeded = Date.now() - info.mtimeMs < 15 * 60_000;
-      } catch {
-        loginNeeded = false;
+      if (connected) {
+        // 已经连上了：net-heal 的标记可能还没清，别让面板继续显示「掉登录」
+        try {
+          await unlink(join(root, 'data', 'qq-login-needed'));
+        } catch {
+          // 标记本来就不存在
+        }
+      } else {
+        try {
+          // net-heal 每 3 分钟会刷新这个标记；超过 15 分钟说明它已经过期（例如自愈停了），别误报扫码
+          const info = await stat(join(root, 'data', 'qq-login-needed'));
+          loginNeeded = Date.now() - info.mtimeMs < 15 * 60_000;
+        } catch {
+          loginNeeded = false;
+        }
       }
       let risk = false;
       try {
@@ -288,7 +299,7 @@ export function handleSettings(
       } catch {
         risk = false;
       }
-      json(response, 200, { loginNeeded, risk });
+      json(response, 200, { loginNeeded, risk, connected });
     })();
     return true;
   }

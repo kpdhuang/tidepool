@@ -836,6 +836,8 @@ export const SCRIPT = `(function () {
   var qrStamp = 0;
   var qrTimer = null;
   var lastQrMeta = null;
+  // 只有用户点「刷新二维码」之后才输出二维码，避免页面一开就显示一张过期码
+  var qrArmed = false;
   function paintQr(src) {
     var img = $('setQr');
     if (!img) return;
@@ -860,16 +862,23 @@ export const SCRIPT = `(function () {
         }
         return;
       }
-      if (meta.stale === true && meta.connected !== true) {
-        setHint('setQqLoginState', '二维码已过期（NapCat 停止刷新），正在重新登录…');
-        var lastAuto = Number(sessionStorage.getItem('qrAutoRestart') || '0');
-        if (Date.now() - lastAuto > 10 * 60_000) {
-          sessionStorage.setItem('qrAutoRestart', String(Date.now()));
-          qrStamp = -1;
-          adminAction('restart-napcat').then(function () {
-            setTimeout(pullQr, 8_000);
-          }).catch(function () {});
-        }
+      if (meta.connected === true) {
+        qrArmed = false;
+        var img0 = $('setQr');
+        if (img0) img0.hidden = true;
+        setHint('setQqLoginState', 'QQ 已登录，不需要扫码');
+        return;
+      }
+      if (!qrArmed) {
+        var img1 = $('setQr');
+        if (img1) img1.hidden = true;
+        setHint('setQqLoginState', '未登录；点「刷新二维码」开始输出新码');
+        return;
+      }
+      if (meta.stale === true) {
+        var img2 = $('setQr');
+        if (img2) img2.hidden = true;
+        setHint('setQqLoginState', '这张码已过期，点「刷新二维码」重新登录');
         return;
       }
       if (meta.mtime === qrStamp) return;
@@ -902,13 +911,17 @@ export const SCRIPT = `(function () {
     });
   }
   function refreshQr() {
-    var restart = !lastQrMeta || lastQrMeta.connected !== true || lastQrMeta.stale === true;
-    adminAction(restart ? 'restart-napcat' : 'qq-qr').then(function () {
-      qrStamp = -1;
-      startQrPolling();
-      setTimeout(pullQr, restart ? 8_000 : 0);
-      if (restart) setHint('setQqLoginState', '正在重新登录，稍等二维码…');
-    }).catch(function () { setHint('setQqLoginState', '二维码获取失败'); });
+    if (lastQrMeta && lastQrMeta.connected === true) {
+      setHint('setQqLoginState', 'QQ 已登录，不需要扫码');
+      return;
+    }
+    qrArmed = true;
+    qrStamp = -1;
+    setHint('setQqLoginState', '正在重新登录，稍等二维码…');
+    startQrPolling();
+    adminAction('restart-napcat').then(function () {
+      setTimeout(pullQr, 8_000);
+    }).catch(function () { setHint('setQqLoginState', '重新登录失败'); });
   }
   if ($('qrKioskClose')) $('qrKioskClose').addEventListener('click', dismissQrKiosk);
   if ($('qrKiosk')) $('qrKiosk').addEventListener('click', function (ev) {
