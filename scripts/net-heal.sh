@@ -109,8 +109,8 @@ if [ "$connected" = "1" ]; then
   else
     rm -f "$FLAG" "$RISK"
   fi
-  flapping=$(docker logs napcat --since 1h 2>&1 | grep -cE '账号已离线|正在快速登录' || true)
-  recent=$(docker logs napcat --since 10m 2>&1 | grep -cE '账号已离线|正在快速登录' || true)
+  flapping=$(docker logs napcat --since 1h 2>&1 | grep -cE '账号已离线' || true)
+  recent=$(docker logs napcat --since 10m 2>&1 | grep -cE '账号已离线' || true)
   if [ "${flapping:-0}" -ge 3 ] && [ "${recent:-0}" -ge 2 ]; then
     echo "$(date +%s)" > "$ROOT/data/qq-flapping"
     logger -t net-heal "QQ session flapping (${flapping}/1h, ${recent}/10m); sends paused"
@@ -146,7 +146,7 @@ if [ "$need_login" = "1" ]; then
   now=$(date +%s)
   # 反风控：登录掉了不要反复重启/快速登录——重登本身就是风控信号。
   # NapCat 自己会尝试快速登录；连续掉线时只告警，等手机端验证或冷却。
-  flapping=$(docker logs napcat --since 1h 2>&1 | grep -cE '账号已离线|正在快速登录' || true)
+  flapping=$(docker logs napcat --since 1h 2>&1 | grep -cE '账号已离线' || true)
   if [ "${flapping:-0}" -ge 3 ]; then
     echo "$(date +%s)" > "$ROOT/data/qq-flapping"
     logger -t net-heal "QQ session flapping (${flapping} events/1h); not restarting, waiting"
