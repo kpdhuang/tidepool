@@ -56,6 +56,12 @@ export function firstReplyDelayMs(input: {
   if (input.chatType === 'group' && !input.called) {
     return roll < 0.5 ? 5_000 + random() * 25_000 : 60_000 + random() * 240_000;
   }
+  // 群里被 @ 是「被点名」，别套用私聊那套 3–15 分钟的慢回复
+  if (input.chatType === 'group' && input.called) {
+    if (roll < 0.7) return 3_000 + random() * 9_000;
+    if (roll < 0.95) return 15_000 + random() * 45_000;
+    return 60_000 + random() * 60_000;
+  }
   if (roll < 0.6) return 5_000 + random() * 25_000;
   if (roll < 0.9) return 30_000 + random() * 150_000;
   return 180_000 + random() * 420_000;

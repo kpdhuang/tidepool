@@ -59,3 +59,15 @@ test('连发间隔在 1-5 秒之间', () => {
     assert.ok(gap >= 1_000 && gap <= 7_000);
   }
 });
+
+test('群里被 @ 的回复延迟上限 2 分钟', () => {
+  for (const roll of [0.1, 0.8, 0.99]) {
+    let i = 0;
+    const delay = firstReplyDelayMs({
+      chatType: 'group',
+      called: true,
+      random: () => (i++ === 0 ? roll : 0.5),
+    });
+    assert.ok(delay <= 120_000, `roll=${roll} delay=${delay}`);
+  }
+});

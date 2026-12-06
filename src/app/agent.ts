@@ -551,7 +551,7 @@ export class Agent {
         ...(this.deps.governor !== undefined ? { governor: this.deps.governor } : {}),
         ...(this.deps.humanize === true
           ? {
-              initialDelayMs: ownerPrivate
+              initialDelayMs: ownerPrivate || (role === 'owner' && message.chatType === 'group' && called)
                 ? conversationDelayMs(engaged)
                 : firstReplyDelayMs({ chatType: message.chatType, called }),
               ...(ownerPrivate ? { bypassSoftCaps: true, segmentGapMs: [2_500, 4_500] as [number, number] } : {}),
