@@ -1,4 +1,5 @@
 import type { BodyRuntime } from './body-runtime.js';
+import type { QqBackend } from './qq-backend.js';
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { readFile } from 'node:fs/promises';
@@ -31,6 +32,8 @@ export interface DashboardDeps {
   agentUrl?: string;
   /** 身体运行时；不传则 /api/body/* 返回 503 */
   body?: BodyRuntime;
+  /** QQ 协议端；不传默认 NapCat */
+  qqBackend?: QqBackend;
 }
 
 interface RawConfig {

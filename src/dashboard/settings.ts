@@ -8,31 +8,11 @@ import type { DashboardDeps } from './collect.js';
 import { json, readBody } from './http.js';
 import { wsEndpoint } from '../adapters/onebot/endpoint.js';
 import { homedir } from 'node:os';
+import { defaultQqBackend } from './qq-backend.js';
 
 const execFileAsync = promisify(execFile);
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-let lastQrSyncAt = 0;
-
-/**
- * 从 NapCat 容器里拉最新二维码。
- * 4 秒内只拉一次：前端每 3 秒轮询，不节流会不停起 docker 进程。
- */
-async function syncQrFromNapcat(root: string): Promise<boolean> {
-  const now = Date.now();
-  if (now - lastQrSyncAt < 4_000) return true;
-  lastQrSyncAt = now;
-  const target = join(root, 'data', 'qq-qr.png');
-  const tmp = join(root, 'data', 'qq-qr.png.tmp');
-  try {
-    await execFileAsync('docker', ['cp', 'napcat:/app/napcat/cache/qrcode.png', tmp], { timeout: 3_000 });
-    await rename(tmp, target);   // 原子替换：并发读不会读到半个文件
-    return true;
-  } catch {
-    return false;               // 容器没跑 / 还没出码：退回用旧文件
-  }
-}
 
 interface AdminResult {
   ok: boolean;
@@ -140,6 +120,7 @@ export function handleSettings(
   deps: DashboardDeps,
 ): boolean {
   const root = deps.root ?? process.cwd();
+  const backend = deps.qqBackend ?? defaultQqBackend();
   const configPath = join(root, 'config', 'tidepool.json');
   const wifiPath = join(root, 'data', 'wifi.json');
 
@@ -306,14 +287,14 @@ export function handleSettings(
 
   if (request.method === 'GET' && url.pathname === '/api/qq/qr.png') {
     void (async () => {
-      await syncQrFromNapcat(root);
-      try {
-        const png = await readFile(join(root, 'data', 'qq-qr.png'));
-        response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
-        response.end(png);
-      } catch {
+      await backend.syncQr(root).catch(() => false);
+      const png = await backend.qr(root);
+      if (png === undefined) {
         json(response, 404, { ok: false });
+        return;
       }
+      response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+      response.end(png);
     })();
     return true;
   }
@@ -321,18 +302,20 @@ export function handleSettings(
   // 前端靠这个判断“码换没换”，避免每 2 秒重新下载一遍图片
   if (request.method === 'GET' && url.pathname === '/api/qq/qr.meta') {
     void (async () => {
-      const synced = await syncQrFromNapcat(root);
+      const synced = await backend.syncQr(root).catch(() => false);
+      const mtime = await backend.qrMtime(root);
       try {
-        const info = await stat(join(root, 'data', 'qq-qr.png'));
-        const ageMs = Date.now() - info.mtimeMs;
+        if (mtime === undefined) throw new Error('no qr');
+        const ageMs = Date.now() - mtime;
         const snapshot = deps.qq === undefined ? undefined : await deps.qq.snapshot().catch(() => undefined);
         const connected = snapshot?.connected === true;
         json(response, 200, {
           ok: true,
-          mtime: Math.round(info.mtimeMs),
+          mtime: Math.round(mtime),
           synced,
           connected,
-          // NapCat 大约每 2 分钟换一次码；超过 2.5 分钟没换说明它已经停止刷新
+          backend: backend.name,
+          // 协议端大约每 2 分钟换一次码；超过 2.5 分钟没换说明它已经停止刷新
           stale: ageMs > 150_000,
           ageMs,
         });
@@ -344,8 +327,19 @@ export function handleSettings(
     return true;
   }
 
+  if (request.method === 'GET' && url.pathname === '/api/qq/backend') {
+    void (async () => {
+      json(response, 200, { name: backend.name, version: await backend.version() });
+    })();
+    return true;
+  }
+
   if (request.method === 'GET' && url.pathname === '/api/qq/webui') {
     void (async () => {
+      if (backend.name !== 'napcat') {
+        json(response, 404, { ok: false, error: `${backend.name} 暂不支持 WebUI 跳转` });
+        return;
+      }
       const napcatConfig = process.env.NAPCAT_CONFIG_DIR ?? join(homedir(), 'qq/napcat/config');
       const webui = (await readJson(join(napcatConfig, 'webui.json'))) ?? {};
       const token = String(webui.token ?? '');
