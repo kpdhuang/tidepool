@@ -2,6 +2,9 @@
 
 ## 未发布
 
+- **风控状态机 + 6 小时冷却**：被 `KickedOffLine` 后写 `qq-cooldown-until`，冷却期内不自动登录；
+  dashboard 显示 `logged-in / risk / cooling / qr-pending / offline`，冷却时禁用刷新重启。
+  调研与运维规则见 [docs/QQ-RISK.md](docs/QQ-RISK.md)。
 - **修复登录后被静默**：net-heal 把「快速登录尝试」也算作 flapping，新号登录后立刻写 `qq-flapping`，
   governor 暂停发送，私聊被 `risk-paused` 静默。现在只把「账号已离线」算 flapping，并清掉误判标记。
 - **QQ 协议端抽象**：dashboard 不再硬编码 NapCat，新增 `QqBackend` 接口（二维码同步/读取/重启/版本）；
