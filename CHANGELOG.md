@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- **QQ 协议端抽象**：dashboard 不再硬编码 NapCat，新增 `QqBackend` 接口（二维码同步/读取/重启/版本）；
+  NapCat 适配器保留现有行为，SnowLuma 先占位。文档见 [docs/QQ-BACKEND.md](docs/QQ-BACKEND.md)，`TIDEPOOL_QQ_BACKEND` 切换。
 - **bot 换号自动校正**：Message 带 OneBot `self_id`，Agent 首次见到新号会更新 `botId` 与策略引擎，
   不再因为配置里的旧号导致 @ 识别不到。
 - **修复群聊一直沉默**：关系库并发写会互相覆盖，群熟悉度卡在 0.06，所有群消息被判 `unfamiliar-group`；

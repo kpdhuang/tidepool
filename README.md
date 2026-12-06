@@ -31,6 +31,8 @@
 - 有同样想法的人可以照着走一遍：[docs/DESIGN.md](docs/DESIGN.md) 把四个设计写成「问题 → 规则 → 证据 → 取舍」；判断模型见 [docs/DECISION.md](docs/DECISION.md)；时间语义（时段 / 限流窗口 / 微时序 / 运维带）集中在 [docs/TIME.md](docs/TIME.md)
 - 也可以把整个目录丢给 AI，让它按 [AGENTS.md](AGENTS.md) 的契约装起来
 
+QQ 协议端也可以换（NapCat / SnowLuma / LLOneBot），见 [docs/QQ-BACKEND.md](docs/QQ-BACKEND.md)。
+
 核心代码**不 import 任何协议库或模型 SDK**，适配层全在 `src/adapters/`：
 
 ```
