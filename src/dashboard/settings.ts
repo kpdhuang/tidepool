@@ -313,9 +313,21 @@ export function handleSettings(
       const synced = await syncQrFromNapcat(root);
       try {
         const info = await stat(join(root, 'data', 'qq-qr.png'));
-        json(response, 200, { ok: true, mtime: Math.round(info.mtimeMs), synced });
+        const ageMs = Date.now() - info.mtimeMs;
+        const snapshot = deps.qq === undefined ? undefined : await deps.qq.snapshot().catch(() => undefined);
+        const connected = snapshot?.connected === true;
+        json(response, 200, {
+          ok: true,
+          mtime: Math.round(info.mtimeMs),
+          synced,
+          connected,
+          // NapCat 大约每 2 分钟换一次码；超过 2.5 分钟没换说明它已经停止刷新
+          stale: ageMs > 150_000,
+          ageMs,
+        });
       } catch {
-        json(response, 200, { ok: false });
+        const snapshot = deps.qq === undefined ? undefined : await deps.qq.snapshot().catch(() => undefined);
+        json(response, 200, { ok: false, connected: snapshot?.connected === true });
       }
     })();
     return true;

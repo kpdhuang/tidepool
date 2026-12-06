@@ -835,6 +835,7 @@ export const SCRIPT = `(function () {
   // ---- 二维码：自动跟随 NapCat 换码（约 2 分钟一次）+ 点击放大 ----
   var qrStamp = 0;
   var qrTimer = null;
+  var lastQrMeta = null;
   function paintQr(src) {
     var img = $('setQr');
     if (!img) return;
@@ -851,10 +852,23 @@ export const SCRIPT = `(function () {
   function pullQr() {
     if (document.hidden) return;
     fetch('/api/qq/qr.meta', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (meta) {
+      lastQrMeta = meta;
       if (!meta || meta.ok !== true) {
         if (qrStamp !== -1) {
           qrStamp = -1;
           setHint('setQqLoginState', '还没有二维码：NapCat 没启动或没登录');
+        }
+        return;
+      }
+      if (meta.stale === true && meta.connected !== true) {
+        setHint('setQqLoginState', '二维码已过期（NapCat 停止刷新），正在重新登录…');
+        var lastAuto = Number(sessionStorage.getItem('qrAutoRestart') || '0');
+        if (Date.now() - lastAuto > 10 * 60_000) {
+          sessionStorage.setItem('qrAutoRestart', String(Date.now()));
+          qrStamp = -1;
+          adminAction('restart-napcat').then(function () {
+            setTimeout(pullQr, 8_000);
+          }).catch(function () {});
         }
         return;
       }
@@ -881,10 +895,19 @@ export const SCRIPT = `(function () {
     var modal = $('qrModal');
     if (modal) modal.hidden = true;
   }
+  function adminAction(name) {
+    return postJson('/api/admin/action', { action: name }).then(function (res) {
+      if (res && res.ok === false) throw new Error(res.output || 'admin action failed');
+      return res;
+    });
+  }
   function refreshQr() {
-    postJson('/api/admin/action', { action: 'qq-qr' }).then(function () {
+    var restart = !lastQrMeta || lastQrMeta.connected !== true || lastQrMeta.stale === true;
+    adminAction(restart ? 'restart-napcat' : 'qq-qr').then(function () {
+      qrStamp = -1;
       startQrPolling();
-      pullQr();
+      setTimeout(pullQr, restart ? 8_000 : 0);
+      if (restart) setHint('setQqLoginState', '正在重新登录，稍等二维码…');
     }).catch(function () { setHint('setQqLoginState', '二维码获取失败'); });
   }
   if ($('qrKioskClose')) $('qrKioskClose').addEventListener('click', dismissQrKiosk);
