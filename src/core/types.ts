@@ -45,6 +45,8 @@ export interface Message {
   senderName?: string;
   text: string;
   mentions: string[];
+  /** OneBot 事件的 self_id：当前登录的 bot 账号；换号时可自动校正 */
+  selfId?: string;
   /** 可选图片；纯图片消息的 text 可以为空 */
   images?: ImageRef[];
   /** 可选语音；纯语音消息的 text 可以为空 */

@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- **bot 换号自动校正**：Message 带 OneBot `self_id`，Agent 首次见到新号会更新 `botId` 与策略引擎，
+  不再因为配置里的旧号导致 @ 识别不到。
 - **修复群聊一直沉默**：关系库并发写会互相覆盖，群熟悉度卡在 0.06，所有群消息被判 `unfamiliar-group`；
   现在关系写入串行 + 原子替换，白名单群按已熟悉（0.5）初始化。另加 `group-mention` 诊断日志。
 - **本地试聊与 QQ 共用记忆**：抽 `composition/local-chat`，CLI 与仪表盘都走同一套；

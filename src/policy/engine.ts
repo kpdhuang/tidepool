@@ -85,7 +85,7 @@ export interface DecideInput {
  * Agent 只依赖 decide()，不关心里面怎么算。
  */
 export class PolicyEngine {
-  private readonly config: PolicyEngineConfig;
+  private config: PolicyEngineConfig;
   private readonly clock: ClockPort;
   private readonly random: () => number;
   private readonly casualHistory = new Map<string, number[]>();
@@ -96,6 +96,11 @@ export class PolicyEngine {
     this.config = config;
     this.clock = deps.clock ?? { now: () => new Date() };
     this.random = deps.random ?? Math.random;
+  }
+
+  /** 换 bot 账号后更新识别目标，不用重启。 */
+  setBotId(botId: string): void {
+    this.config = { ...this.config, botId };
   }
 
   activityAt(now: Date = this.clock.now()): ActivitySnapshot {

@@ -170,6 +170,7 @@ export function fromOneBotEvent(event: unknown, options: OneBotMappingOptions = 
       : (options.now ?? (() => new Date()))();
 
   const messageId = asId(record['message_id']) ?? `${chatType}_${senderId}_${at.getTime()}`;
+  const selfId = asId(record['self_id']);
 
   const sender = asRecord(record['sender']);
   const senderName = asString(sender?.['card']) ?? asString(sender?.['nickname']);
@@ -184,6 +185,7 @@ export function fromOneBotEvent(event: unknown, options: OneBotMappingOptions = 
     ...(senderName !== undefined ? { senderName } : {}),
     text: content.text,
     mentions: content.mentions,
+    ...(selfId !== undefined ? { selfId } : {}),
     ...(content.images.length > 0 ? { images: content.images } : {}),
     ...(content.voices.length > 0 ? { voices: content.voices } : {}),
     at: at.toISOString(),

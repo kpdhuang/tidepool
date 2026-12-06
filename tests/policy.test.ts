@@ -418,3 +418,30 @@ test('话题跟随有轮数上限，接够了就闭环收尾', () => {
   assert.equal(closed.action, 'ignore');
   assert.equal(closed.reason, 'topic-closed');
 });
+
+
+test('换 bot 账号后 setBotId 能重新识别 @', async () => {
+  const { PolicyEngine } = await import('../src/policy/engine.js');
+  const { DEFAULT_POLICY_CONFIG } = await import('../src/policy/types.js');
+  const now = new Date('2026-12-01T02:00:00.000Z');
+  const engine = new PolicyEngine(
+    { ...DEFAULT_POLICY_CONFIG, botId: '1000000002' },
+    { clock: { now: () => now }, random: () => 0.99 },
+  );
+  const message = {
+    v: 1 as const,
+    id: 'm1',
+    channel: 'mock' as const,
+    chatType: 'group' as const,
+    chatId: '1000000003',
+    senderId: '1000000001',
+    text: '在吗',
+    mentions: ['1000000004'],
+    at: now.toISOString(),
+  };
+  const before = engine.decide({ message, capability: 'L2', spentTodayCny: 0 });
+  assert.equal(before.action, 'ignore');
+  engine.setBotId('1000000004');
+  const after = engine.decide({ message, capability: 'L2', spentTodayCny: 0 });
+  assert.equal(after.action, 'speak');
+});
