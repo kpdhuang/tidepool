@@ -150,6 +150,7 @@ export class Agent {
   /** 每个会话一条队列：同会话保序，不同会话并行（识图慢也不堵别人） */
   private readonly scheduler = new SerialScheduler();
   private activeGroup: string | undefined;
+  private botId: string | undefined;
   private unsubscribe: (() => void) | undefined;
   private started = false;
   /** 打断计数：只有「正在投递」的会话被新消息顶掉时才 +1 */
@@ -230,6 +231,12 @@ export class Agent {
 
   private async handle(message: Message): Promise<void> {
     assertMessage(message);
+    if (message.selfId !== undefined && message.selfId !== this.botId) {
+      console.log(`[agent] bot account: ${this.botId ?? '?'} -> ${message.selfId}`);
+      this.botId = message.selfId;
+      this.deps.botId = message.selfId;
+      this.policy.setBotId(message.selfId);
+    }
     // 屏蔽而不是处理：白名单外的群、陌生人的私聊，连上下文都不读
     if (message.chatType === 'group' && !this.policy.isGroupAllowed(message.chatId)) {
       const decision: RouteDecision = { action: 'ignore', budgetTokens: 0, reason: 'group-not-allowed' };
@@ -767,7 +774,7 @@ export class Agent {
   }
 
   private mentionsBot(message: Message): boolean {
-    if (this.deps.botId !== undefined && message.mentions.includes(this.deps.botId)) return true;
+    if (this.botId !== undefined && message.mentions.includes(this.botId)) return true;
     return (this.deps.aliases ?? []).some((alias) => message.text.includes(alias));
   }
 

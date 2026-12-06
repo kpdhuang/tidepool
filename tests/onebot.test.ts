@@ -38,6 +38,7 @@ test('私聊事件映射', () => {
   assert.equal(message.senderId, '1000000001');
   assert.equal(message.text, '你好');
   assert.deepEqual(message.mentions, []);
+  assert.equal(message.selfId, '1000000002');
 });
 
 test('群聊 segments 解析 @ 与文本', () => {
