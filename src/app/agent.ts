@@ -258,6 +258,9 @@ export class Agent {
     await this.deps.outcomes?.sweep();
     await this.deps.silenceOutcomes?.observe(message.chatId, message.text, message.mentions.length);
     await this.deps.silenceOutcomes?.sweep();
+    if (message.chatType === 'group' && message.mentions.length > 0) {
+      console.log(`[agent] group-mention chat=${message.chatId} mentions=${message.mentions.join(',')}`);
+    }
     const capability = resolveCapability(message, this.deps.identity);
     const role: 'owner' | 'admin' | 'stranger' = isOwner(message, this.deps.identity)
       ? 'owner'

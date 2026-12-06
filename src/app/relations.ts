@@ -2,7 +2,7 @@
  * 关系状态：每个 (群/会话, 人) 的熟悉度，和群的整体熟悉度。
  * 只记「互动次数 + 熟悉度 + 最近时间」，不存聊天内容。
  */
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import type { Message } from '../core/types.js';
 
 export interface RelationRecord {
@@ -39,7 +39,16 @@ function clamp(value: number): number {
 
 /** 关系库：JSON 落盘，测试/评测可直接 seed。 */
 export class RelationStore {
+  /** 串行化写：多个 observe/静默回调并发时不能互相覆盖 */
+  private chain: Promise<void> = Promise.resolve();
+
   constructor(private readonly file = 'data/relations.json') {}
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(fn, fn);
+    this.chain = next.then(() => undefined, () => undefined);
+    return next;
+  }
 
   async load(): Promise<Record<string, RelationRecord>> {
     try {
@@ -53,7 +62,9 @@ export class RelationStore {
   }
 
   private async save(records: Record<string, RelationRecord>): Promise<void> {
-    await writeFile(this.file, `${JSON.stringify(records, null, 2)}\n`);
+    const tmp = `${this.file}.tmp`;
+    await writeFile(tmp, `${JSON.stringify(records, null, 2)}\n`);
+    await rename(tmp, this.file);
   }
 
   async get(chatId: string, senderId?: string): Promise<RelationRecord | undefined> {
@@ -77,6 +88,7 @@ export class RelationStore {
 
   /** 结算一次沉默：只记群维度，不记内容。 */
   async noteSilenceOutcome(chatId: string, followedUp: boolean): Promise<void> {
+    return this.enqueue(async () => {
     const records = await this.load();
     const key = keyOf(chatId);
     const group = records[key] ?? {
@@ -90,10 +102,12 @@ export class RelationStore {
     if (followedUp) group.silenceFollowUps = (group.silenceFollowUps ?? 0) + 1;
     records[key] = group;
     await this.save(records);
+    });
   }
 
   /** 观察到一条消息：人越常出现越熟，群的整体热度慢慢涨。 */
   async observe(message: Message, role: Role): Promise<void> {
+    return this.enqueue(async () => {
     const records = await this.load();
     const now = new Date().toISOString();
     const senderKey = keyOf(message.chatId, message.senderId);
@@ -127,10 +141,34 @@ export class RelationStore {
       records[groupKey] = group;
     }
     await this.save(records);
+    });
+  }
+
+  /** 显式加入白名单的群按「已熟悉」处理，避免把主人批准的群当陌生群。 */
+  async ensureFamiliarity(chatIds: readonly string[], floor: number): Promise<void> {
+    return this.enqueue(async () => {
+      if (chatIds.length === 0) return;
+      const records = await this.load();
+      const now = new Date().toISOString();
+      for (const chatId of chatIds) {
+        const key = keyOf(chatId);
+        const group = records[key] ?? {
+          key,
+          chatId,
+          familiarity: floor,
+          interactions: 0,
+          lastAt: now,
+        };
+        group.familiarity = Math.max(group.familiarity, clamp(floor));
+        records[key] = group;
+      }
+      await this.save(records);
+    });
   }
 
   /** 评测/测试灌初始状态。 */
   async seed(entries: readonly RelationSeed[]): Promise<void> {
+    return this.enqueue(async () => {
     const records: Record<string, RelationRecord> = {};
     const now = new Date().toISOString();
     for (const entry of entries) {
@@ -147,5 +185,6 @@ export class RelationStore {
       };
     }
     await this.save(records);
+    });
   }
 }

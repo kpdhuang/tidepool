@@ -37,3 +37,23 @@ test('沉默后悔率：被追问比例写回关系库', async () => {
   assert.equal(await store.silenceRegret('1000000003'), 0.667);
   await rm(dir, { recursive: true, force: true });
 });
+
+test('并发 observe 不丢更新', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-rel3-'));
+  const store = new RelationStore(join(dir, 'relations.json'));
+  await Promise.all(Array.from({ length: 20 }, () => store.observe(message('1000000004'), 'stranger')));
+  const group = await store.get('1000000003');
+  assert.ok((group?.interactions ?? 0) >= 15, `interactions=${group?.interactions}`);
+  assert.ok((group?.familiarity ?? 0) > 0.12, `familiarity=${group?.familiarity}`);
+  await rm(dir, { recursive: true, force: true });
+});
+
+test('白名单群按已熟悉处理', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-rel4-'));
+  const store = new RelationStore(join(dir, 'relations.json'));
+  await store.seed([{ chatId: '1000000003', familiarity: 0.02 }]);
+  await store.ensureFamiliarity(['1000000003', '1000000005'], 0.5);
+  assert.equal(await store.groupFamiliarity('1000000003'), 0.5);
+  assert.equal(await store.groupFamiliarity('1000000005'), 0.5);
+  await rm(dir, { recursive: true, force: true });
+});

@@ -82,6 +82,7 @@ export async function bootstrap(config: TidepoolConfig): Promise<Runtime> {
   const deferQueue = new DeferQueue(paths.defer);
   const intents = new IntentStore(paths.intents);
   const relations = new RelationStore(paths.relations);
+  await relations.ensureFamiliarity(config.policy.allowedGroups ?? [], 0.5);
   const silenceOutcomes = new SilenceOutcomeTracker({
     clock,
     file: paths.silenceOutcomes,
