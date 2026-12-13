@@ -172,7 +172,7 @@ body.kiosk main{flex:1 1 auto;min-height:0;max-width:none;display:grid;
   grid-template-columns:minmax(0,1fr) minmax(520px,0.52fr);
   grid-template-rows:minmax(0,1fr);gap:12px;padding:12px 22px;align-items:stretch}
 body.kiosk .dash{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
-  grid-template-rows:auto minmax(0,1.15fr) minmax(0,1fr);gap:10px;min-height:0;height:100%;overflow:hidden}
+  grid-template-rows:auto minmax(420px,1.15fr) minmax(360px,1fr);gap:10px;min-height:0;height:100%;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
 body.kiosk .a-memory #memory,body.kiosk .a-events .list{min-height:0;overflow-y:auto;scrollbar-width:thin;padding-right:4px}
 body.kiosk .companion{max-height:none;min-height:0;height:100%;position:static;border-radius:16px}
 body.kiosk .c-head{padding:12px 16px}
@@ -193,13 +193,15 @@ body.kiosk .a-chart{grid-column:3/5;grid-row:2}
 body.kiosk .a-events{grid-column:1/3;grid-row:3}
 body.kiosk .a-memory{grid-column:3/4;grid-row:3}
 body.kiosk .a-services{grid-column:4/5;grid-row:3}
+body.kiosk .a-ophealth{grid-column:1/-1;grid-row:4}
+body.kiosk .a-mix{grid-column:1/-1;grid-row:5}
 /* 大屏底部一条「决策心跳」：只留气泡，点开细节留给浏览器 */
 body.kiosk .a-timeline{display:none}
 body.kiosk .a-timeline h2{display:none}
 body.kiosk .a-timeline .timeline{overflow:hidden;padding:4px 0}
 body.kiosk .a-timeline .timeline-detail{display:none}
 body.kiosk .a-timeline .bubble{font-size:.38em;min-width:3.6em;padding:.18em .42em;line-height:1.25}
-body.kiosk .a-interest,body.kiosk .a-health,body.kiosk .a-risk,body.kiosk .a-ophealth,body.kiosk .a-mix,body.kiosk .opsrow,body.kiosk footer{display:none}
+body.kiosk .a-interest,body.kiosk .a-health,body.kiosk .a-risk,body.kiosk .opsrow,body.kiosk footer{display:none}
 
 /* 网页终端 */
 .term-out{max-height:48vh;min-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;background:#0a0e13;color:#c9d4e3;padding:10px;border-radius:8px;margin-top:8px}
