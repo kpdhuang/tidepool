@@ -29,6 +29,8 @@ export interface Decision {
   /** 说的时候用哪档模型、多少 token 预算 */
   tier?: ModelTier;
   budgetTokens?: number;
+  /** 输出长度要求：brief = 这条只想要短答 */
+  style?: 'brief' | 'normal';
   /** 推迟/沉默的失效时间，过期后不该再补 */
   expiresAt?: string;
   /** 决策时的时段/价格环境 */
@@ -47,6 +49,7 @@ export interface DecisionInput {
   messageId?: string;
   tier?: ModelTier;
   budgetTokens?: number;
+  style?: 'brief' | 'normal';
   expiresAt?: string;
   context?: DecisionContext;
   evidence?: Record<string, string | number | boolean>;
@@ -66,6 +69,7 @@ export function decide(input: DecisionInput): Decision {
   if (input.messageId !== undefined) decision.messageId = input.messageId;
   if (input.tier !== undefined) decision.tier = input.tier;
   if (input.budgetTokens !== undefined) decision.budgetTokens = input.budgetTokens;
+  if (input.style !== undefined) decision.style = input.style;
   if (input.expiresAt !== undefined) decision.expiresAt = input.expiresAt;
   if (input.context !== undefined) decision.context = input.context;
   if (input.evidence !== undefined) decision.evidence = input.evidence;

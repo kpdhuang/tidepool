@@ -619,7 +619,7 @@ export const SCRIPT = `(function () {
     renderNeedLevel(data.needLevel);
     var table = document.createElement('table');
     var head = table.createTHead().insertRow();
-    ['模型', '档位', '次数', '花费'].forEach(function (title) {
+    ['模型', '档位', '次数', '估算'].forEach(function (title) {
       head.insertCell().textContent = title;
     });
     data.rows.forEach(function (row) {
@@ -636,6 +636,10 @@ export const SCRIPT = `(function () {
     foot.insertCell().textContent = '¥' + data.total.costCny.toFixed(4);
     var wrap = document.createElement('div');
     wrap.appendChild(table);
+    var note = document.createElement('p');
+    note.className = 'muted';
+    note.textContent = '本地估算（人民币）；供应商实际账单以中转站流水为准';
+    wrap.appendChild(note);
     if (data.quota) {
       var quota = document.createElement('p');
       quota.className = 'muted';
@@ -829,27 +833,6 @@ export const SCRIPT = `(function () {
     });
   });
 
-  var MODEL_PROVIDER = 'primary';
-  var MODEL_LABELS = { primary: '主模型', alt: '备用模型' };
-  function renderModel() {
-    var alt = MODEL_PROVIDER === 'alt';
-    if ($('modelBtn')) $('modelBtn').textContent = alt ? (MODEL_LABELS.alt || '备用模型') : (MODEL_LABELS.primary || '主模型');
-    setHint('modelHint', alt ? '正在用备用模型，点一下切回主模型' : '正在用主模型，点一下切到备用模型');
-  }
-  if ($('modelBtn')) $('modelBtn').addEventListener('click', function () {
-    var next = MODEL_PROVIDER === 'alt' ? 'primary' : 'alt';
-    $('modelBtn').disabled = true;
-    postJson('/api/settings', { modelProvider: next }).then(function (res) {
-      $('modelBtn').disabled = false;
-      if (!res || !res.ok) { setHint('modelHint', '切换失败'); return; }
-      MODEL_PROVIDER = res.modelProvider === 'alt' ? 'alt' : 'primary';
-      renderModel();
-    }).catch(function () {
-      $('modelBtn').disabled = false;
-      setHint('modelHint', '切换失败');
-    });
-  });
-
   var CURRENT_MEMORY_MODE = 'chat';
   function renderMemoryMode() {
     var safe = CURRENT_MEMORY_MODE === 'safe';
@@ -896,9 +879,6 @@ export const SCRIPT = `(function () {
       renderMemoryMode();
       QUIET_CHAT_ALLOWED = data.quietChat === true;
       renderQuietChat();
-      MODEL_LABELS = data.modelLabels || MODEL_LABELS;
-      MODEL_PROVIDER = data.modelProvider === 'alt' ? 'alt' : 'primary';
-      renderModel();
     }).catch(function () { setHint('setMsg', '设置读取失败'); });
     fetch('/api/wifi').then(function (r) { return r.json(); }).then(renderWifi).catch(function () {});
     fetch('/api/bluetooth').then(function (r) { return r.json(); }).then(function (data) { renderBt(data.devices); }).catch(function () {});

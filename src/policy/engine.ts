@@ -177,6 +177,7 @@ export class PolicyEngine {
       capability: input.capability,
       messageId: input.message.id,
       ...(routed.tier !== undefined ? { tier: routed.tier } : {}),
+      ...(routed.style !== undefined ? { style: routed.style } : {}),
       budgetTokens: routed.budgetTokens,
       context,
     });
@@ -197,7 +198,8 @@ export class PolicyEngine {
       now,
     });
     if (decision.kind === 'plain') {
-      return decision.tier === route.tier ? route : { ...route, tier: decision.tier };
+      const styled = decision.style === undefined ? route : { ...route, style: decision.style };
+      return decision.tier === route.tier ? styled : { ...styled, tier: decision.tier };
     }
     const budgets = this.config.budgets;
     return {

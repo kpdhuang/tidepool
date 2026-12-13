@@ -72,18 +72,26 @@ test('这条消息要求认真才上强档，不提就按档位走', async () =>
   assert.equal(upgraded.reason, 'need-quality');
 });
 
-test('要求简单时这条消息便宜档，压过"认真"档位', async () => {
+test('要求简单时只约束输出长度，仍走便宜档', async () => {
   const { router } = await routerAt(T0, {}, 'best');
   const decision = routeWith(router, '简单说就行', 'fast');
   assert.equal(decision.tier, 'fast');
-  assert.equal(decision.reason, 'need-speed');
+  assert.equal(decision.reason, 'need-brief');
+  assert.equal(decision.style, 'brief');
 });
 
-test('档位=认真：普通提问也上强档', async () => {
+test('档位=认真：需要组织的任务上强档', async () => {
   const { router } = await routerAt(T0, {}, 'best');
-  const decision = routeWith(router, '今天天气怎么样', 'fast');
+  const decision = routeWith(router, '帮我分析下这个方案值不值得做', 'fast');
   assert.equal(decision.tier, 'strong');
   assert.equal(decision.reason, 'need-best');
+});
+
+test('档位=认真：寒暄和一句话事实仍是低需求，不上强档', async () => {
+  const { router } = await routerAt(T0, {}, 'best');
+  assert.equal(routeWith(router, '今天天气怎么样', 'fast').reason, 'low-demand');
+  assert.equal(routeWith(router, '早', 'fast').reason, 'low-demand');
+  assert.equal(routeWith(router, '谢谢啦', 'fast').tier, 'fast');
 });
 
 test('档位=省钱：即使追问也走便宜档', async () => {
@@ -220,6 +228,9 @@ test('策略层：档位由需求决定，用户输入里不出现模型名', as
   assert.equal(upgraded.reason, 'need-quality');
 
   await store.set('best');
-  const best = engine.decide({ message: message({ text: '今天天气怎么样？' }), capability: 'L2', spentTodayCny: 0 });
+  const best = engine.decide({ message: message({ text: '帮我分析下这个方案值不值得做' }), capability: 'L2', spentTodayCny: 0 });
   assert.equal(best.tier, 'strong');
+
+  const trivial = engine.decide({ message: message({ text: '今天天气怎么样？' }), capability: 'L2', spentTodayCny: 0 });
+  assert.equal(trivial.tier, 'fast');
 });

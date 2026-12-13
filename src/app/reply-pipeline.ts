@@ -156,14 +156,16 @@ export async function prepareReply(deps: ReplyPipelineDeps, input: ReplyPipeline
       ...(styleHint !== undefined ? { styleHint } : {}),
       ...(bodySummary !== undefined ? { bodySummary } : {}),
   }));
+  const budget =
+    input.assistantTask === true
+      ? Math.max(900, length !== undefined ? budgetForLength(length) : 0)
+      : length !== undefined
+        ? budgetForLength(length)
+        : (decision.budgetTokens ?? 512);
+  // 「简单说」约束的是输出长度，不是非换模型不可；预算在这里封顶。
   const request = {
     messages,
-    budgetTokens:
-      input.assistantTask === true
-        ? Math.max(900, length !== undefined ? budgetForLength(length) : 0)
-        : length !== undefined
-          ? budgetForLength(length)
-          : (decision.budgetTokens ?? 512),
+    budgetTokens: decision.style === 'brief' ? Math.min(budget, 200) : budget,
     capability,
   };
   // 强档是"锦上添花"，不是可用性依赖：贵模型挂了就退回便宜档，别让消息没人回。

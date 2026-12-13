@@ -132,10 +132,6 @@ export const MARKUP = `<header>
         <div class="set-row"><button class="send-btn" id="quietChatBtn" type="button">沉默</button><span class="hint" id="quietChatHint"></span></div>
         <div class="hint">每天 23:30–07:30 默认不在线：群聊一律不接。打开后这段时间群聊照常处理（被 @ 必回），私聊仍然沉默。</div>
       </section>
-      <section><h3>模型</h3>
-        <div class="set-row"><button class="send-btn" id="modelBtn" type="button">主模型</button><span class="hint" id="modelHint"></span></div>
-        <div class="hint">一键切换主模型 / 备用模型；切换后下一条消息生效，不用重启。</div>
-      </section>
       <section><h3>记忆模式</h3>
         <div class="set-row"><button class="send-btn" id="memModeBtn" type="button">聊天模式</button><span class="hint" id="memModeHint"></span></div>
         <div class="hint">聊天模式：私聊和群聊双向互通（近期上下文 + 记忆，群· / 私· 前缀标注来源）；安全模式：两边完全隔离。</div>

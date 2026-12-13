@@ -7,6 +7,10 @@ import { DEFAULT_MODEL_ROUTING } from '../policy/types.js';
 import { dayKey } from '../core/time.js';
 import type { NeedLevel } from './need-level.js';
 
+/** 需要推理/组织的任务信号：命中才值得在「认真」档上强模型。 */
+const COMPLEX_DEMAND =
+  /(分析|方案|设计|对比|为什么|怎么实现|代码|重构|评估|计划|步骤|原因|取舍|论证|详细|深入|解释|规划|帮我想|看看这个)/u;
+
 /** 否定/追问信号：说明上一轮便宜档没答好，值得升级一次。 */
 const ESCALATION_LANGUAGE =
   /(不对|错了|不是这个|不是这意思|再想|重新想|重新答|再答一次|没懂|没答到|没回答到|换个思路|认真(点|想)|还是不行|不准确)/u;
@@ -34,9 +38,11 @@ export type RoutingKind = 'plain' | 'upgraded' | 'quota-blocked';
 
 export interface RoutingDecision {
   tier: ModelTier;
-  /** 机器可读原因：explicit-upgrade / escalation / strong-quota / routed-fast / group-fast */
+  /** 机器可读原因：need-quality / need-brief / need-best / escalation / strong-quota / ... */
   reason: string;
   kind: RoutingKind;
+  /** 输出长度要求：brief = 这条只想要短答 */
+  style?: 'brief' | 'normal';
 }
 
 export interface RecordTurnInput {
@@ -146,12 +152,17 @@ export class ModelRouter {
       return this.grant('need-quality', 'upgraded');
     }
     if (this.matches(this.config.speedKeywords, input.text)) {
-      return { tier: 'fast', reason: 'need-speed', kind: 'plain' };
+      return { tier: 'fast', reason: 'need-brief', kind: 'plain', style: 'brief' };
     }
     const level = this.level();
     if (level === 'cheap') return { tier: 'fast', reason: 'need-cheap', kind: 'plain' };
     if (this.isEscalation(input)) return this.grant('escalation', 'upgraded');
-    if (level === 'best') return this.grant('need-best', 'upgraded');
+    // 「认真」是允许上强档，不是强制：寒暄/一句话天气这种低需求任务仍然便宜档。
+    if (level === 'best') {
+      return this.demand(input.text) === 'low'
+        ? { tier: 'fast', reason: 'low-demand', kind: 'plain' }
+        : this.grant('need-best', 'upgraded');
+    }
     // 主人普通提问也走便宜档：问号不等于难题。
     return { tier: 'fast', reason: 'need-standard', kind: 'plain' };
   }
@@ -190,6 +201,16 @@ export class ModelRouter {
       return false;
     }
     return true;
+  }
+
+  /** 任务需求粗分：low = 寒暄/单一事实，mid/high = 需要组织或推理。 */
+  private demand(text: string): 'low' | 'mid' | 'high' {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return 'low';
+    if (COMPLEX_DEMAND.test(trimmed)) return 'high';
+    if (trimmed.length <= 8) return 'low';
+    if (trimmed.length >= 24 || /[?？]/u.test(trimmed)) return 'mid';
+    return 'mid';
   }
 
   private matches(keywords: readonly string[], text: string): boolean {

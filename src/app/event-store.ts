@@ -6,6 +6,8 @@ export type AgentEventType = 'turn' | 'ignore' | 'ops' | 'proactive' | 'defer';
 export interface AgentEvent {
   v: 1;
   at: string;
+  /** 一次用户消息一个 id：把要求、选型、调用、投递串起来 */
+  requestId?: string;
   type: AgentEventType;
   chatId: string;
   capability?: string;

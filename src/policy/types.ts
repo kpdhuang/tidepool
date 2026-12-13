@@ -80,6 +80,8 @@ export interface RouteDecision {
   tier?: ModelTier;
   budgetTokens: number;
   reason: string;
+  /** 输出长度要求：brief = 这条只想要短答 */
+  style?: 'brief' | 'normal';
   context?: DecisionContext;
 }
 
@@ -146,5 +148,5 @@ export interface TierRouter {
     capability: Capability;
     tier?: ModelTier;
     now: Date;
-  }): { tier: ModelTier; reason: string; kind: 'plain' | 'upgraded' | 'quota-blocked' };
+  }): { tier: ModelTier; reason: string; kind: 'plain' | 'upgraded' | 'quota-blocked'; style?: 'brief' | 'normal' };
 }

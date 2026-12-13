@@ -285,7 +285,14 @@ export class Agent {
     return message.chatId === this.activeGroup ? 1 : 2;
   }
 
+  private static readonly requestScope = new AsyncLocalStorage<{ id: string }>();
+
   private async handle(message: Message): Promise<void> {
+    const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    return Agent.requestScope.run({ id: requestId }, () => this.handleMessage(message));
+  }
+
+  private async handleMessage(message: Message): Promise<void> {
     assertMessage(message);
     if (message.selfId !== undefined && message.selfId !== this.botId) {
       this.botId = message.selfId;
@@ -990,7 +997,8 @@ export class Agent {
 
   private async recordEvent(event: Omit<AgentEvent, 'v' | 'at'>): Promise<void> {
     try {
-      await this.deps.events?.append(event);
+      const requestId = Agent.requestScope.getStore()?.id;
+      await this.deps.events?.append({ ...event, ...(requestId !== undefined ? { requestId } : {}) });
     } catch (error) {
       console.error('[agent] 事件写入失败:', error);
     }
