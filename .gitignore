@@ -16,3 +16,6 @@ config/tuning.json
 
 # 本机隐私黑名单（真人昵称/姓名/账号，禁止提交）
 .privacy-blacklist
+
+# 本机配置备份（可能含密钥）
+config/*.bak-*

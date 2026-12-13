@@ -1,0 +1,17 @@
+[Unit]
+Description=Tidepool private remote terminal gateway
+After=network.target ttyd-terminal.service
+Requires=ttyd-terminal.service
+ConditionFileNotEmpty=/etc/tidepool/remote-terminal.env
+
+[Service]
+DynamicUser=yes
+RuntimeDirectory=tidepool-remote-terminal
+RuntimeDirectoryMode=0700
+UMask=0077
+EnvironmentFile=/etc/tidepool/remote-terminal.env
+ExecStart=/usr/bin/node /usr/local/lib/tidepool/remote-terminal.mjs
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

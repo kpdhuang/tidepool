@@ -1,0 +1,17 @@
+[Unit]
+Description=Tidepool 完整终端（ttyd，仅 127.0.0.1）
+After=network.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+Environment=HOME=@HOME@
+Environment=LANG=C.UTF-8
+Environment=TERM=xterm-256color
+ExecStart=/usr/bin/ttyd -i 127.0.0.1 -p 7681 -W -t rendererType=dom -t fontSize=20 -T xterm-256color -m 4 bash -l
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
