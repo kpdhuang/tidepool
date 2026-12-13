@@ -210,3 +210,5 @@
   （`need-quality` / `need-brief` / `need-best` / `low-demand` / `escalation` / `strong-quota`）。
 - 主/备模型一键切换从日常设置界面移除，只保留 `/api/settings` 应急入口（见 `docs/RESCUE.md`）。
 - 事件新增 `requestId`，把同一条用户消息产生的记录串起来。
+- **强档花费预占**：调用前按 ¥0.05 预占每日上限，调用结束（含降级重试）释放；并发调用
+  不能同时越过 ¥0.5。日上限 0 或未配置时预占自动关闭。

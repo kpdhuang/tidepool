@@ -119,6 +119,18 @@ test('配额用完回落便宜档', async () => {
   assert.equal(second.reason, 'strong-quota');
 });
 
+test('并发强档预占：调用没结算前也算进上限', async () => {
+  const { router } = await routerAt(T0, { strongCostCapCny: 0.1, strongDailyLimit: 5 });
+  const first = router.reserveStrong();
+  const second = router.reserveStrong();
+  assert.equal(routeWith(router, '认真点', 'fast').reason, 'strong-quota');
+  second?.();
+  assert.equal(routeWith(router, '认真点', 'fast').tier, 'strong');
+  first?.();
+  first?.(); // 重复释放不应把预占减成负数
+  assert.equal(routeWith(router, '认真点', 'fast').tier, 'strong');
+});
+
 test('按钱封顶，超了就回落', async () => {
   const { router } = await routerAt(T0, { strongCostCapCny: 0.1 });
   router.recordTurn({ chatId: 'c', chatType: 'private', tier: 'strong', at: T0, costCny: 0.2 });

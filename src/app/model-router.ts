@@ -92,6 +92,8 @@ export class ModelRouter {
   private readonly timeZone: string;
   private readonly level: () => NeedLevel;
   private state: ModelRouterState = { ...EMPTY_STATE, lastFast: {} };
+  /** 正在进行中的强档调用预占：防并发同时越过每日花费上限 */
+  private reservedCny = 0;
   private saveTimer: NodeJS.Timeout | undefined;
 
   constructor(options: ModelRouterOptions) {
@@ -180,6 +182,22 @@ export class ModelRouter {
     this.scheduleSave();
   }
 
+  /**
+   * 强档调用前预占一笔最坏花费，返回释放函数（调用结束后必须执行）。
+   * 每天上限是硬约束，不能等回复完才记账。
+   */
+  reserveStrong(): (() => void) | undefined {
+    if (this.config.strongCostCapCny <= 0) return undefined;
+    const estimate = 0.05;
+    this.reservedCny += estimate;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.reservedCny = Math.max(0, this.reservedCny - estimate);
+    };
+  }
+
   /** 测试/关停前把状态写完。 */
   async flush(): Promise<void> {
     if (this.saveTimer !== undefined) {
@@ -197,7 +215,10 @@ export class ModelRouter {
   private hasQuota(): boolean {
     if (this.config.strongDailyLimit <= 0) return false;
     if (this.state.strongCalls >= this.config.strongDailyLimit) return false;
-    if (this.config.strongCostCapCny > 0 && this.state.strongCostCny >= this.config.strongCostCapCny) {
+    if (
+      this.config.strongCostCapCny > 0 &&
+      this.state.strongCostCny + this.reservedCny >= this.config.strongCostCapCny
+    ) {
       return false;
     }
     return true;

@@ -625,6 +625,7 @@ export class Agent {
         ...(this.deps.glossary !== undefined ? { glossary: this.deps.glossary } : {}),
         ...(this.deps.webSearch !== undefined ? { webSearch: this.deps.webSearch } : {}),
         ...(this.deps.body !== undefined ? { body: this.deps.body } : {}),
+        ...(this.deps.router !== undefined ? { router: this.deps.router } : {}),
       },
       {
         message,

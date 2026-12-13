@@ -37,6 +37,8 @@ export interface ReplyPipelineDeps {
   webSearch?: WebSearchPort;
   body?: BodyClient;
   log: ConversationLog;
+  /** 强档预占花费（可选），避免并发调用同时越过日上限 */
+  router?: { reserveStrong(): (() => void) | undefined };
 }
 
 export interface ReplyPipelineInput {
@@ -173,6 +175,7 @@ export async function prepareReply(deps: ReplyPipelineDeps, input: ReplyPipeline
   let usedTier: ModelTier = tier;
   let fallback = false;
   let result: ModelResult;
+  const release = tier === 'strong' ? deps.router?.reserveStrong() : undefined;
   try {
     result = await traceOperation('qq.model', () => activePort.complete(request));
   } catch (error) {
@@ -181,6 +184,8 @@ export async function prepareReply(deps: ReplyPipelineDeps, input: ReplyPipeline
     usedTier = 'fast';
     fallback = true;
     result = await traceOperation('qq.model', () => activePort.complete(request));
+  } finally {
+    release?.();
   }
 
   return {
