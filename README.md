@@ -22,7 +22,7 @@
 
 **它不是**：不是模型、不是框架、不是 SaaS。识图、语音、ASR、模型都是可替换的上游（见 [THIRD-PARTY.md](THIRD-PARTY.md)）。
 
-**状态**：v0.5.0，alpha。**社交判断层第一版已经在 v0.5.0 落地**（Decision、评测、关系/场合、文档）；下一站才是稳定承诺 [v1.0.0](docs/ROADMAP-v1.md)。**实验性**：Telegram 通道、身体/仿真接口；主线仍是 QQ 群友。一个人验证过，只在自家硬件上跑过；接口和配置都还会变（见 [STATUS.md](STATUS.md)）。
+**状态**：v0.6.0，alpha。**这一版加了需求档位路由、远程终端和更稳的 QQ 链路**；判断层的基础（Decision、评测、关系/场合、文档）在 v0.5.0。下一站才是稳定承诺 [v1.0.0](docs/ROADMAP-v1.md)。**实验性**：Telegram 通道、身体/仿真接口；主线仍是 QQ 群友。一个人验证过，只在自家硬件上跑过；接口和配置都还会变（见 [STATUS.md](STATUS.md)）。
 
 ## 为什么开源，定位是什么
 
@@ -239,7 +239,7 @@ sudo scripts/night-quiet.sh off      # 立刻恢复
 ## 三分钟安装（文件包）
 
 ```bash
-tar xf tidepool-*.tar.gz && cd tidepool-0.5.0
+tar xf tidepool-*.tar.gz && cd tidepool-0.6.0
 scripts/setup.sh        # 填：她的名字、主人 QQ、机器人 QQ、群、NapCat token、模型 key
 scripts/install.sh      # 依赖 → 构建 → 安装 systemd → 自检
 ```

@@ -1,6 +1,6 @@
 {
   "name": "tidepool",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "A QQ groupmate with social tact — decides when to speak, remember, and (optionally) act.",
@@ -42,10 +42,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/example/tidepool.git"
+    "url": "https://github.com/kpdhuang/tidepool.git"
   },
   "bugs": {
-    "url": "https://github.com/example/tidepool/issues"
+    "url": "https://github.com/kpdhuang/tidepool/issues"
   },
-  "homepage": "https://github.com/example/tidepool#readme"
+  "homepage": "https://github.com/kpdhuang/tidepool#readme"
 }
