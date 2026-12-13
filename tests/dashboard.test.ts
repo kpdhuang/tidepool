@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { test } from 'node:test';
 import { collectSummary } from '../src/dashboard/collect.js';
 import { createDashboardServer } from '../src/dashboard/server.js';
@@ -326,6 +326,34 @@ test('HTTP：终端接口需要请求头，且能执行命令', async () => {
   assert.equal(ok.status, 200);
   const body = (await ok.json()) as { stdout: string };
   assert.ok(body.stdout.includes('hi'));
+
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await rm(root, { recursive: true, force: true });
+});
+
+test('HTTP：远程打开终端跳转到独立 HTTPS 入口', async () => {
+  const root = await makeRoot();
+  const server = createDashboardServer({ root, exec: fakeExec, fetchImpl: fakeFetch, now: () => NOW });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+
+  const fetchTerm = (host: string): Promise<{ status: number; location?: string }> =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port, path: '/term', headers: { host } }, (res) => {
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, location: res.headers.location }));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+
+  const remote = await fetchTerm('your-device.example-tailnet.ts.net');
+  assert.equal(remote.status, 302);
+  assert.equal(remote.location, 'https://your-device.example-tailnet.ts.net:8444/');
+
+  const local = await fetchTerm('127.0.0.1');
+  assert.equal(local.status, 302);
+  assert.equal(local.location, 'http://127.0.0.1:7681/');
 
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await rm(root, { recursive: true, force: true });

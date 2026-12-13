@@ -32,6 +32,13 @@ export function isLocalHost(header: string | undefined): boolean {
   return header !== undefined && isAllowedHostName(header);
 }
 
+/** 浏览器是不是就在这台机器上（loopback Host）；tailnet/局域网访问不算。 */
+export function isLoopbackHost(header: string | undefined): boolean {
+  if (header === undefined) return false;
+  const host = bareHost(header);
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+}
+
 /**
  * Origin 给了就必须是本机/私有网络；没给（curl、ESP32、测试）放行。
  * 跨站浏览器 POST 一定带 Origin，会被挡；不带 Origin 的都是本机脚本/固件，

@@ -24,6 +24,10 @@ function tailnetHostOf(text: string): string | null {
  * 只查询、不切换：同一时间只应该有一个 `dsh web`，否则两个进程会抢同一个
  * `session.lock`（flock），后打开的那个看到「当前会话已被占用」。所以这里
  * 不再 pkill 另一边的实例，两个入口都指向同一个进程。
+ *
+ * 手机入口固定走 tailscale serve 的 HTTPS 端口，并复用同一个进程的 token：
+ * 曾经读 `dsh-remote` 的 journal 拼地址，但那个服务停掉以后旧日志还在，
+ * 面板会一直把手机指到已经关掉的 39350 端口。
  */
 export function handleDshApi(
   request: IncomingMessage,
@@ -39,24 +43,12 @@ export function handleDshApi(
   Promise.all([
     exec('journalctl', ['-u', 'dsh-web', '-n', '5000', '--no-pager']),
     exec('systemctl', ['is-active', 'dsh-web']).catch(() => ({ stdout: 'inactive', stderr: '' })),
-    exec('journalctl', ['-u', 'dsh-remote', '-n', '5000', '--no-pager']).catch(() => ({ stdout: '', stderr: '' })),
     exec('tailscale', ['status', '--json']).catch(() => ({ stdout: '', stderr: '' })),
   ])
-    .then(([local, localState, remote, tailnet]) => {
+    .then(([local, localState, tailnet]) => {
       const localActive = localState.stdout.trim() === 'active';
       const localMatch = [...local.stdout.matchAll(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/g)].at(-1);
-      const remoteMatch = [...remote.stdout.matchAll(/http:\/\/(?!127\.0\.0\.1)[0-9.]+:(\d+)\/\?token=([\w-]+)/g)].at(-1);
       const host = tailnetHostOf(tailnet.stdout);
-
-      if (remoteMatch !== undefined) {
-        const remoteHost = host ?? remoteMatch[0].replace(/^http:\/\/([0-9.]+):.*$/, '$1');
-        json(response, 200, {
-          ok: true,
-          url: localActive && localMatch ? `http://127.0.0.1:${localMatch[1]}/?token=${localMatch[2]}` : null,
-          remoteUrl: `http://${remoteHost}:${remoteMatch[1]}/?token=${remoteMatch[2]}`,
-        });
-        return;
-      }
 
       const port = localMatch?.[1];
       const token = localMatch?.[2];
