@@ -22,6 +22,14 @@ export interface ContextInput {
   styleHint?: string;
   /** 身体在场摘要（一行，注入提示词） */
   bodySummary?: string;
+  /** 最近用过的记忆 id：本轮先避开，避免每轮都翻同几件旧事 */
+  excludeMemoryIds?: readonly string[];
+  /** 本轮实际选中的记忆 id（调用方用来做「别重复」记账） */
+  onMemoriesSelected?: (ids: readonly string[]) => void;
+  /** 主人在当助手用：要完整、结构化的回答，而不是微信式短句 */
+  assistantTask?: boolean;
+  /** 「找张图」时给模型的说明（找到/没找到） */
+  imageNote?: string;
 }
 
 /** 群里刚发生过的一句话（含她没回应的那些）。 */

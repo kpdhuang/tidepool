@@ -47,30 +47,34 @@ export function visibleForRole(
 }
 
 
-/** 通道级隔离：私聊只读自己的/owner/shared，群只读本群/shared，互不串。 */
+/**
+ * 通道级隔离：私聊只读自己的/owner/shared，群只读本群/shared，互不串。
+ * `allowPrivate`（聊天模式）为 true 时，群聊也能读私聊来源的记忆，做到双向互通；
+ * 安全模式下保持隔离。
+ */
 export function visibleForChannel(
   records: readonly MemoryRecord[],
   message: { chatType: ChatType; chatId: string },
   role: 'owner' | 'admin' | 'stranger',
+  allowPrivate = false,
 ): MemoryRecord[] {
   const chatTag = `chat:${message.chatId}`;
   const groupTag = `group:${message.chatId}`;
+  const privateVisible = (record: MemoryRecord): boolean =>
+    record.tags.includes('private') ||
+    record.tags.includes('owner') ||
+    record.tags.includes(chatTag) ||
+    record.tags.includes('shared');
+  const groupVisible = (record: MemoryRecord): boolean =>
+    record.tags.includes('group') ||
+    record.tags.includes(groupTag) ||
+    record.tags.includes('shared');
   const scoped =
     message.chatType === 'private'
       ? records.filter(
-          (record) =>
-            !record.tags.some((tag) => tag.startsWith('group:')) &&
-            (record.tags.includes('private') ||
-              record.tags.includes('owner') ||
-              record.tags.includes(chatTag) ||
-              record.tags.includes('shared')),
+          (record) => !record.tags.some((tag) => tag.startsWith('group:')) && privateVisible(record),
         )
-      : records.filter(
-          (record) =>
-            record.tags.includes('group') ||
-            record.tags.includes(groupTag) ||
-            record.tags.includes('shared'),
-        );
+      : records.filter((record) => groupVisible(record) || (allowPrivate && privateVisible(record)));
   if (role === 'owner') return scoped;
   if (role === 'admin') {
     return scoped.filter((record) => !record.tags.includes('owner') || record.tags.includes(chatTag));

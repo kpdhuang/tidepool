@@ -79,7 +79,20 @@ const task = [
   '用两三句话汇报：问题、你做了什么、测试是否通过。',
 ].join('\n');
 
-const result = await runner(task);
+let result;
+try {
+  result = await runner(task);
+} catch (error) {
+  // 断网/API 超时不该让 timer 单元变成 failed；问题会留在巡检报告里，下次到点再修。
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  console.log(`自维护：模型不可用，跳过本次（${message}）`);
+  await writeFile(
+    `data/reports/maintenance-${new Date().toISOString().slice(0, 10)}.md`,
+    [`# 自维护报告 ${new Date().toISOString()}`, '', `问题：${issues}`, '', `模型不可用，本次跳过：${message}`, ''].join('\n'),
+    { encoding: 'utf8', mode: 0o600 },
+  ).catch(() => undefined);
+  process.exit(0);
+}
 const report = [
   `# 自维护报告 ${new Date().toISOString()}`,
   '',

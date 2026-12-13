@@ -1,3 +1,6 @@
+import { rankMemories } from '../memory/rank.js';
+import type { MemoryRecord } from '../core/types.js';
+
 /** 主动性引擎：什么时候该由她先开口。纯函数，方便单测；CLI 只负责取数、生成、发送。 */
 
 export type InitiativeSource = 'silence' | 'memory' | 'unfinished' | 'interest' | 'health' | 'intent';
@@ -137,4 +140,40 @@ export function buildInitiativePrompt(candidate: InitiativeCandidate): Initiativ
         user: `你想起一件事：${candidate.material}。写一句主动搭话。`,
       };
   }
+}
+
+export interface ProactiveMemoryOptions {
+  now: Date;
+  minWeight?: number;
+  /** 最近主动用过的记忆 id -> 时间（毫秒），冷却期内不重复用 */
+  used?: ReadonlyMap<string, number>;
+  cooldownMs?: number;
+  random?: () => number;
+}
+
+/**
+ * 主动搭话选一条记忆：优先没用过、且比较新的。
+ * 之前是「在所有高权重记忆里随机」，结果几条老记忆被反复翻出来讲。
+ */
+export function pickProactiveMemory(
+  records: readonly MemoryRecord[],
+  options: ProactiveMemoryOptions,
+): MemoryRecord | undefined {
+  const random = options.random ?? Math.random;
+  const nowMs = options.now.getTime();
+  const cooldown = options.cooldownMs ?? 14 * 24 * 3_600_000;
+  const used = options.used ?? new Map<string, number>();
+  const minWeight = options.minWeight ?? 0.5;
+
+  const fresh = rankMemories(records, { limit: 40, now: options.now })
+    .filter((record) => record.weight >= minWeight)
+    .filter((record) => {
+      const at = used.get(record.id);
+      return at === undefined || nowMs - at >= cooldown;
+    });
+  if (fresh.length === 0) return undefined;
+  // 新的优先：按创建时间倒排，前 10 条里随机，既不完全重复也不总是同一条
+  const sorted = [...fresh].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  const pool = sorted.slice(0, 10);
+  return pool[Math.floor(random() * pool.length)];
 }

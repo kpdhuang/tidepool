@@ -4,6 +4,7 @@
  */
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import type { Message } from '../core/types.js';
+import { withFileLock } from '../core/file-lock.js';
 
 export interface RelationRecord {
   key: string;
@@ -44,8 +45,13 @@ export class RelationStore {
 
   constructor(private readonly file = 'data/relations.json') {}
 
+  /**
+   * 串行化 + 跨进程文件锁：agent 和 proactive 等定时任务会同时写同一个关系库，
+   * 只靠进程内队列会互相覆盖（读-改-写之间插进另一个进程的写）。
+   */
   private enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.chain.then(fn, fn);
+    const run = (): Promise<T> => withFileLock(this.file, fn);
+    const next = this.chain.then(run, run);
     this.chain = next.then(() => undefined, () => undefined);
     return next;
   }
@@ -62,7 +68,8 @@ export class RelationStore {
   }
 
   private async save(records: Record<string, RelationRecord>): Promise<void> {
-    const tmp = `${this.file}.tmp`;
+    // 临时文件名必须带 pid：多个进程同时写时共用一个 .tmp 会 rename ENOENT
+    const tmp = `${this.file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     await writeFile(tmp, `${JSON.stringify(records, null, 2)}\n`);
     await rename(tmp, this.file);
   }

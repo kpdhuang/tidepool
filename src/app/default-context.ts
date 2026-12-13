@@ -68,20 +68,32 @@ export function renderTranscript(
     if (line === undefined) continue;
     const text = line.text.trim().replace(/\s+/g, ' ');
     if (text.length === 0) continue;
-    const who = line.self === true ? '你' : chatType === 'private' ? '主人' : (line.who ?? '群友');
+    // 跨会话带进来的行带「群·」「私·」前缀，保留前缀，别错记成当前会话的人说的
+    const tagged = line.who !== undefined && (line.who.startsWith('群·') || line.who.startsWith('私·'));
+    const who = tagged
+      ? line.who
+      : line.self === true
+        ? '你'
+        : chatType === 'private'
+          ? '主人'
+          : (line.who ?? '群友');
     const row = `${STAMP_FORMATTER.format(new Date(line.at))} ${who}：${text.slice(0, TRANSCRIPT_LINE_CHARS)}`;
     if (used + row.length + 1 > budgetChars && rows.length > 0) break;
     rows.unshift(row);
     used += row.length + 1;
   }
   if (rows.length === 0) return '';
+  const hasPrivate = lines.some((line) => line.who !== undefined && line.who.startsWith('私·'));
   const header =
     chatType === 'private'
       ? '你们和群里最近说的话（从旧到新；群·开头的是群里的）：'
-      : '群里最近的消息（从旧到新，不一定都是对你说的）：';
+      : hasPrivate
+        ? '群里最近的消息（从旧到新；私·开头是主人私聊里的话，可以顺着接，但别把私聊细节在群里摊开）：'
+        : '群里最近的消息（从旧到新，不一定都是对你说的）：';
   return [header, ...rows].join('\n');
 }
 import type { ChatType } from '../core/types.js';
+import { describeMemory } from './memory-attribution.js';
 import type { Persona } from '../persona/types.js';
 import type { ContextBuilderPort, ContextInput, RecentLine } from '../ports/context.js';
 import type { ModelMessage } from '../ports/model.js';
@@ -111,7 +123,9 @@ export class DefaultContextBuilder implements ContextBuilderPort {
       query: input.message.text,
       now,
       kindBonus: { fact: 0.12, preference: 0.15, skill: 0.08, meme: 0.02 },
+      ...(input.excludeMemoryIds !== undefined ? { excludeIds: input.excludeMemoryIds } : {}),
     });
+    input.onMemoriesSelected?.(ranked.map((record) => record.id));
     const mode = modeFor(input.capability, input.message.chatType, input.senderRole ?? 'owner');
     // 稳定前缀：人格/模式单独一条 system，跨轮不变，方便模型侧前缀缓存命中。
     const stable = composeSystemPrompt({
@@ -127,7 +141,8 @@ export class DefaultContextBuilder implements ContextBuilderPort {
       persona: this.options.persona,
       mode,
       capability: input.capability,
-      memories: ranked,
+      // 标上「谁说的」，别让她把别人的话当成自己的经历
+      memories: ranked.map((record) => ({ text: describeMemory(record) })),
       budgetChars: this.options.budgetChars,
       ownerId: owner,
     });
@@ -157,19 +172,30 @@ export class DefaultContextBuilder implements ContextBuilderPort {
         ? `联网查到的资料（可以自然地说「我搜了一下」，别照抄；拿不准就说没查到）：\n${input.webResults}`
         : '';
     const privateHint = input.message.chatType === 'private'
-      ? '私聊提示：像发微信一样接他最后一句，一两句为主；顺着上一轮的具体内容接，不要每次换话题；不要连续两轮都用问句收尾；别总结、别列点、别说自己正在做什么；偶尔可以提一句以前的事。'
+      ? input.assistantTask === true
+        ? '助手应答：先给结论，再给可执行的步骤；需要时用短列表或代码块，术语可以直接用；不要卖萌、不要拆成碎句、不要反问，不确定就说不确定。'
+        : '私聊提示：像发微信一样接他最后一句，一两句为主；顺着上一轮的具体内容接，不要每次换话题；不要连续两轮都用问句收尾；别总结、别列点、别说自己正在做什么；偶尔可以提一句以前的事。'
       : '';
+    const imageBlock =
+      input.imageNote !== undefined && input.imageNote.length > 0 ? `发图说明：${input.imageNote}` : '';
     const groupHint = input.message.chatType === 'group'
-      ? '群聊提示：先看[群聊近况]再开口。能顺着他们正在聊的接就接；同一个词最多问一次，不要连续追问「啥意思/啥玩意」，也不要每句都反问；不要连续两轮都用问句收尾。接不上就用短句自嘲带过，或干脆不回。'
+      ? '群聊提示：先看[群聊近况]再开口。能顺着他们正在聊的接就接；同一个词最多问一次，不要连续追问「啥意思/啥玩意」，也不要每句都反问；不要连续两轮都用问句收尾。接不上就用短句自嘲带过，或干脆不回。\n' +
+        '注意分清谁在跟谁说话：群里别人说的「你」「她」「他」多半是在说另一个群友，不是在说你；只有 @你、叫你名字（鱼鱼）、或引用你的发言，才是对你说。别把群友之间的聊天当成在议论你。'
       : '';
-    const variable = [memoryBlock, timeLine, bodyBlock, webBlock, styleBlock, privateHint, groupHint, glossaryBlock, transcriptBlock]
+    const variable = [memoryBlock, timeLine, bodyBlock, webBlock, styleBlock, privateHint, groupHint, imageBlock, glossaryBlock, transcriptBlock]
       .filter((part) => part.length > 0)
       .join('\n');
     return [
       { role: 'system', content: stable },
       ...(variable.length > 0 ? [{ role: 'system' as const, content: variable }] : []),
       ...(input.history ?? []),
-      { role: 'user', content: input.message.text },
+      {
+        role: 'user',
+        content:
+          input.message.chatType === 'group'
+            ? `${input.message.senderName ?? input.message.senderId}：${input.message.text}`
+            : input.message.text,
+      },
     ];
   }
 }

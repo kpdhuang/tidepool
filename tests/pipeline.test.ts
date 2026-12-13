@@ -20,6 +20,10 @@ import type { StickerPipeline } from '../src/stickers/pipeline.js';
 import type { LocalAsr } from '../src/adapters/asr/local.js';
 import { assertMessage } from '../src/core/validate.js';
 import { RecentStore } from '../src/app/recent-store.js';
+import { writeMemoryMode } from '../src/app/memory-mode.js';
+import { writeQuietChat } from '../src/app/quiet-chat.js';
+import { DEFAULT_SCHEDULE } from '../src/app/schedule.js';
+import type { ScheduleConfig } from '../src/app/schedule.js';
 import { CANNED } from '../src/app/canned.js';
 
 const owner = '1000000001';
@@ -49,6 +53,18 @@ interface AgentOptions {
   asr?: LocalAsr;
   /** 短期记录目录；不传就是各用各的临时目录（相当于重启失忆） */
   recentDir?: string;
+  /** 记忆模式文件；不传就用临时文件（默认聊天模式） */
+  memoryModePath?: string;
+  /** 沉默时段开关文件；不传就用临时文件（默认沉默） */
+  quietChatPath?: string;
+  /** 当前时间（默认 PEAK） */
+  now?: string;
+  /** 时段表；不传就不启用上下班/沉默时段行为 */
+  schedule?: ScheduleConfig;
+  /** 话题跟随概率（默认 0.6；测试里设 1 保证确定性） */
+  followUpProbability?: number;
+  /** 「找张图」用的假图搜 */
+  imageSearch?: { search(query: string, limit?: number): Promise<{ url: string; title?: string }[]> };
 }
 
 async function makeAgent(messages: Message[], options: AgentOptions = {}) {
@@ -57,7 +73,7 @@ async function makeAgent(messages: Message[], options: AgentOptions = {}) {
   const fake = new FakeModel();
   const models = new ModelRegistry({ local: fake, fast: fake, strong: fake }, fake);
   const storage = new JsonStorage(join(dir, 'memory.json'));
-  const clock = new FixedClock(new Date(PEAK));
+  const clock = new FixedClock(new Date(options.now ?? PEAK));
   const policy = new PolicyEngine(
     {
       ...DEFAULT_POLICY_CONFIG,
@@ -65,6 +81,7 @@ async function makeAgent(messages: Message[], options: AgentOptions = {}) {
       aliases: ['她'],
       groupReplyOnMention: options.groupReplyOnMention ?? true,
       dailyCostCny: options.dailyCostCny ?? 1,
+      ...(options.followUpProbability !== undefined ? { followUpProbability: options.followUpProbability } : {}),
     },
     { clock, random: () => 0.99 },
   );
@@ -86,6 +103,10 @@ async function makeAgent(messages: Message[], options: AgentOptions = {}) {
     ...(options.recentDir !== undefined
       ? { recentStore: new RecentStore({ dir: options.recentDir }) }
       : {}),
+    memoryModePath: options.memoryModePath ?? join(dir, 'memory-mode.json'),
+    quietChatPath: options.quietChatPath ?? join(dir, 'quiet-chat.json'),
+    ...(options.schedule !== undefined ? { schedule: options.schedule } : {}),
+    ...(options.imageSearch !== undefined ? { imageSearch: options.imageSearch } : {}),
   });
   return { agent, transport, fake, storage };
 }
@@ -683,4 +704,200 @@ test('太短的寒暄不写进记忆，正常的话照写', async () => {
   const memories = await storage.query({ limit: 10, minWeight: 0 });
   assert.equal(memories.length, 1);
   assert.match(memories[0]?.text ?? '', /养一只猫/);
+});
+
+function promptWith(fake: FakeModel, marker: string): string {
+  const request = fake.requests.find((item) => item.messages.some((message) => message.content.includes(marker)));
+  return (request?.messages ?? []).map((message) => message.content).join('\n');
+}
+
+function groupMention(): Message {
+  return {
+    v: 1,
+    id: 'g-mode-1',
+    channel: 'mock',
+    chatType: 'group',
+    chatId: '1000000003',
+    senderId: '111',
+    senderName: '名乃',
+    text: '今天好热',
+    mentions: [botId],
+    at: PEAK,
+  };
+}
+
+function ownerPrivate(text: string, id: string): Message {
+  return {
+    v: 1,
+    id,
+    channel: 'mock',
+    chatType: 'private',
+    chatId: owner,
+    senderId: owner,
+    text,
+    mentions: [],
+    at: PEAK,
+  };
+}
+
+test('聊天模式：私聊能看到群里刚发生的事', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-mode-'));
+  const modePath = join(dir, 'memory-mode.json');
+  await writeMemoryMode(modePath, 'chat');
+  const { agent, transport, fake } = await makeAgent([groupMention(), ownerPrivate('你在干嘛', 'p-mode-1')], {
+    memoryModePath: modePath,
+    recentDir: join(dir, 'recent'),
+  });
+
+  await agent.start();
+  await transport.pump();
+  await agent.stop();
+
+  assert.match(promptWith(fake, '私聊提示'), /群·名乃/);
+});
+
+test('安全模式：私聊不带群里的短期记录', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-mode-'));
+  const modePath = join(dir, 'memory-mode.json');
+  await writeMemoryMode(modePath, 'safe');
+  const { agent, transport, fake } = await makeAgent([groupMention(), ownerPrivate('你在干嘛', 'p-mode-2')], {
+    memoryModePath: modePath,
+    recentDir: join(dir, 'recent'),
+  });
+
+  await agent.start();
+  await transport.pump();
+  await agent.stop();
+
+  assert.doesNotMatch(promptWith(fake, '私聊提示'), /群·名乃/);
+});
+
+test('聊天模式：群里也能看到主人私聊的近期内容', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-mode-'));
+  const modePath = join(dir, 'memory-mode.json');
+  await writeMemoryMode(modePath, 'chat');
+  const { agent, transport, fake } = await makeAgent([ownerPrivate('我今晚想吃火锅', 'p-mode-3'), groupMention()], {
+    memoryModePath: modePath,
+    recentDir: join(dir, 'recent'),
+  });
+
+  await agent.start();
+  await transport.pump();
+  await agent.stop();
+
+  const prompt = promptWith(fake, '群聊提示');
+  assert.match(prompt, /私·主人/);
+  assert.match(prompt, /我今晚想吃火锅/);
+});
+
+test('安全模式：群里看不到私聊内容', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-mode-'));
+  const modePath = join(dir, 'memory-mode.json');
+  await writeMemoryMode(modePath, 'safe');
+  const { agent, transport, fake } = await makeAgent([ownerPrivate('我今晚想吃火锅', 'p-mode-4'), groupMention()], {
+    memoryModePath: modePath,
+    recentDir: join(dir, 'recent'),
+  });
+
+  await agent.start();
+  await transport.pump();
+  await agent.stop();
+
+  assert.doesNotMatch(promptWith(fake, '群聊提示'), /我今晚想吃火锅/);
+});
+
+const NIGHT = '2026-11-30T19:00:00.000Z'; // 北京时间 03:00，沉默时段
+
+test('沉默时段：默认不接群聊', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-quiet-'));
+  const { agent, transport } = await makeAgent([groupMention()], {
+    schedule: DEFAULT_SCHEDULE,
+    quietChatPath: join(dir, 'quiet-chat.json'),
+    now: NIGHT,
+  });
+
+  await agent.start();
+  await transport.pump();
+  await agent.stop();
+
+  assert.equal(agent.turns.length, 0);
+  assert.equal(transport.sent.length, 0);
+});
+
+test('沉默时段：主人打开开关后，群里被 @ 照常回', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-quiet-'));
+  const quietChatPath = join(dir, 'quiet-chat.json');
+  await writeQuietChat(quietChatPath, true);
+  const { agent, transport } = await makeAgent([groupMention()], {
+    schedule: DEFAULT_SCHEDULE,
+    quietChatPath,
+    now: NIGHT,
+  });
+
+  await agent.start();
+  await transport.pump();
+  await agent.stop();
+
+  assert.equal(agent.turns.length, 1);
+  assert.equal(agent.turns[0]?.input.chatType, 'group');
+});
+
+test('上班档：被名字叫出来之后，同一个话题还能接着聊', async () => {
+  const followUp: Message = { ...groupMention(), id: 'g-follow-1', mentions: [], text: '今天好热' };
+  const { agent, transport } = await makeAgent([groupMention(), followUp], {
+    schedule: DEFAULT_SCHEDULE, // 10:00 落在 work_am（defer）
+    followUpProbability: 1,
+  });
+
+  await agent.start();
+  await transport.pump();
+  await agent.stop();
+
+  // 第一条被 @ 回，第二条没 @ 但还在话题窗口里，也要接
+  assert.equal(agent.turns.length, 2);
+  assert.equal(agent.turns[1]?.input.text, '今天好热');
+});
+
+test('主人私聊当助手用：提示词切成助手应答，不再要求一两句', async () => {
+  const { agent, transport, fake } = await makeAgent([ownerPrivate('帮我写个 systemd 服务，解释每一步', 'p-assist-1')]);
+  await agent.start();
+  await transport.pump();
+  await agent.stop();
+
+  assert.equal(agent.turns.length, 1);
+  const prompt = fake.requests[0]?.messages.map((message) => message.content).join('\n') ?? '';
+  assert.match(prompt, /助手应答/);
+  assert.doesNotMatch(prompt, /一两句为主/);
+});
+
+test('找张图：文字回复之后再发一张图', async () => {
+  const imageSearch = {
+    search: async () => [{ url: 'https://img.example/darknet.jpg', title: 'Darknet-53 结构图' }],
+  };
+  const { agent, transport, fake } = await makeAgent([ownerPrivate('找一张 Darknet-53 的结构图', 'p-img-1')], {
+    imageSearch,
+  });
+  await agent.start();
+  await transport.pump();
+  await agent.stop();
+
+  assert.equal(agent.turns.length, 1);
+  const prompt = fake.requests[0]?.messages.map((message) => message.content).join('\n') ?? '';
+  assert.match(prompt, /发图说明：已经找到一张图/);
+  assert.ok(transport.sent.some((message) => message.images?.[0]?.url === 'https://img.example/darknet.jpg'));
+});
+
+test('找张图：搜不到就不发图，并说明没找到', async () => {
+  const imageSearch = { search: async () => [] };
+  const { agent, transport, fake } = await makeAgent([ownerPrivate('来张 YOLO 检测效果图', 'p-img-2')], {
+    imageSearch,
+  });
+  await agent.start();
+  await transport.pump();
+  await agent.stop();
+
+  assert.equal(agent.turns.length, 1);
+  const prompt = fake.requests[0]?.messages.map((message) => message.content).join('\n') ?? '';
+  assert.match(prompt, /没找到可用的图/);
+  assert.ok(transport.sent.every((message) => (message.images ?? []).length === 0));
 });

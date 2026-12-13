@@ -59,7 +59,7 @@ export class SerialScheduler {
       await item.task();
       item.resolve();
     } catch (error) {
-      console.error('[scheduler] 任务失败:', error);
+      console.error('[scheduler] task failed');
       item.reject(error);
     } finally {
       this.active -= 1;

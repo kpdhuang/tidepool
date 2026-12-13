@@ -75,7 +75,13 @@ if (!force && spentToday >= config.policy.dailyCostCny) {
 
 const interest = await loadProfile();
 const source = new BilibiliSource();
-const items = await source.fetch();
+let items: Awaited<ReturnType<BilibiliSource['fetch']>> = [];
+try {
+  items = await source.fetch();
+} catch (error) {
+  console.log('[curiosity] B站接口失败，跳过:', error instanceof Error ? error.message : String(error));
+  process.exit(0);
+}
 if (items.length === 0) {
   console.log('B站没有取到内容，跳过');
   process.exit(0);
@@ -103,14 +109,20 @@ if (!(await probeQq(config.transport))) {
   process.exit(0);
 }
 
-const result = await model.complete({
-  messages: [
-    { role: 'system', content: personaText(persona) },
-    { role: 'user', content: prompt },
-  ],
-  budgetTokens: 260,
-  capability: 'L2',
-});
+let result;
+try {
+  result = await model.complete({
+    messages: [
+      { role: 'system', content: personaText(persona) },
+      { role: 'user', content: prompt },
+    ],
+    budgetTokens: 260,
+    capability: 'L2',
+  });
+} catch (error) {
+  console.log('[curiosity] 模型接口失败，跳过:', error instanceof Error ? error.message : String(error));
+  process.exit(0);
+}
 
 let text = result.text.trim();
 if (text.length < 4) {

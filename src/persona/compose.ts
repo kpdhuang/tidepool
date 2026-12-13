@@ -41,7 +41,9 @@ export function composeSystemPrompt(input: ComposeInput): string {
     : persona.name;
   let text = base.replaceAll('{owner}', input.ownerId ?? '主人').replaceAll('{name}', name);
   if (input.memories.length > 0) {
-    const header = '\n你可能记得：';
+    const header =
+      '\n你记得这些（只是背景：只有和当前话题自然相关时才提一句，别主动列举、别反复讲同一件旧事。' +
+      '标了「主人说过 / 群里有人说过」的是别人说的话，里面的「我」是说话的人，不是你）：';
     let candidate = text + header;
     let accepted = 0;
     for (const memory of input.memories) {

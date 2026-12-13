@@ -87,6 +87,7 @@ async function makeHarness(options: { slowModelMs?: number } = {}): Promise<Harn
     humanize: true,
     botId,
     aliases: ['她'],
+    memoryModePath: join(dir, 'memory-mode.json'),
   });
   await agent.start();
   return {

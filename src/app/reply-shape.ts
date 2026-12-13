@@ -32,3 +32,20 @@ export function buildStyleHint(input: {
   }
   return hints.length === 0 ? undefined : hints.join('\n');
 }
+
+/**
+ * 主人在把机器人当「助手」用（技术问题、任务、长问题）。
+ * 这类私聊要完整、结构化地答，不能像闲聊那样拆成碎句。
+ */
+export function looksLikeTaskWork(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return false;
+  if (
+    /(帮我|写个|写一个|实现|报错|错误|代码|脚本|命令|配置|部署|调试|原理|区别|对比|推荐|方案|步骤|解释|翻译|总结|计算|怎么做|怎么弄|怎么改|为什么|是什么|什么是|如何)/u.test(
+      trimmed,
+    )
+  ) {
+    return true;
+  }
+  return trimmed.length >= 40 && /[？?]|怎么|如何|为什么/u.test(trimmed);
+}

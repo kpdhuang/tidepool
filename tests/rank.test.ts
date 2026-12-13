@@ -64,3 +64,25 @@ test('中文按二元组分词', () => {
   assert.ok(tokens.includes('电路'));
   assert.ok(tokens.includes('设计'));
 });
+
+test('excludeIds：最近用过的先避开', () => {
+  const ranked = rankMemories(
+    [
+      record({ id: 'used', weight: 0.9 }),
+      record({ id: 'fresh', weight: 0.5 }),
+    ],
+    { limit: 2, now, excludeIds: ['used'] },
+  );
+  assert.deepEqual(ranked.map((item) => item.id), ['fresh']);
+});
+
+test('新鲜度：新记录比同权重的旧记录靠前', () => {
+  const ranked = rankMemories(
+    [
+      record({ id: 'old', weight: 0.6, updatedAt: '2026-11-01T00:00:00.000Z' }),
+      record({ id: 'new', weight: 0.6, updatedAt: '2026-12-01T00:00:00.000Z' }),
+    ],
+    { limit: 2, now },
+  );
+  assert.equal(ranked[0]?.id, 'new');
+});

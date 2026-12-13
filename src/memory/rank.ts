@@ -8,6 +8,8 @@ export interface RankOptions {
   now?: Date;
   /** 类目加成，例如 skill/fact 比 episode 更值得进上下文 */
   kindBonus?: Partial<Record<MemoryKind, number>>;
+  /** 最近已经用过的记忆：这轮先不喂，避免每轮都翻同几件旧事 */
+  excludeIds?: readonly string[];
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -39,21 +41,23 @@ function recencyScore(updatedAt: string, now: Date): number {
 
 /**
  * 纯函数：给候选记忆打分并截断。
- * 分数 = 0.45*权重 + 0.20*新鲜度 + 0.35*关键词命中 + 类目加成。
- * 相关性给到 0.35，是为了让「当前话题相关」能压过「历史权重高但无关」。
+ * 分数 = 0.35*权重 + 0.30*新鲜度 + 0.35*关键词命中 + 类目加成。
+ * 新鲜度和相关性各占 0.30/0.35，避免「几条老的高权重记忆永远霸榜」。
  */
 export function rankMemories(records: readonly MemoryRecord[], options: RankOptions): MemoryRecord[] {
   const now = options.now ?? new Date();
   const queryTokens = options.query !== undefined ? tokenize(options.query) : [];
+  const excluded = new Set(options.excludeIds ?? []);
 
   const scored = records
     .filter((record) => record.status === 'active')
+    .filter((record) => !excluded.has(record.id))
     .map((record) => {
       const haystack = `${record.text} ${record.tags.join(' ')}`.toLowerCase();
       const overlap = queryTokens.filter((token) => haystack.includes(token)).length;
       const keywordScore = Math.min(1, overlap / 3) * 0.35;
       const bonus = options.kindBonus?.[record.kind] ?? 0;
-      const score = record.weight * 0.45 + recencyScore(record.updatedAt, now) * 0.2 + keywordScore + bonus;
+      const score = record.weight * 0.35 + recencyScore(record.updatedAt, now) * 0.3 + keywordScore + bonus;
       return { record, score };
     })
     .filter((item) => options.minWeight === undefined || item.record.weight >= options.minWeight)

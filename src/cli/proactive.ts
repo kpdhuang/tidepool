@@ -1,13 +1,14 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import type { AgentEvent } from '../app/event-store.js';
 import { bootstrapFromEnv } from '../app/bootstrap.js';
+import { describeMemory } from '../app/memory-attribution.js';
 import {
   buildInitiativePrompt,
   checkGate,
   pickInitiative,
+  pickProactiveMemory,
   type InitiativeCandidate,
 } from '../app/initiative.js';
-import { rankMemories } from '../memory/rank.js';
 import { dayKey } from '../core/time.js';
 import { probeQq, sendPrivate } from './qq-send.js';
 
@@ -89,12 +90,23 @@ if (lastOwnerMessageAt !== undefined) {
 }
 
 const records = await storage.query({ limit: 10_000, minWeight: 0 });
-const memories = rankMemories(records, { limit: 10, now }).filter(
-  (record) => record.weight >= (config.proactive?.minWeight ?? 0.5),
-);
-const memory = memories[Math.floor(Math.random() * memories.length)];
+// 最近主动讲过的记忆先别再讲，否则几天下来翻来覆去还是那几件旧事
+const usedPath = 'data/proactive-used.json';
+let usedMemories: Record<string, number> = {};
+try {
+  const doc = JSON.parse(await readFile(usedPath, 'utf8')) as { used?: Record<string, number> };
+  usedMemories = doc.used ?? {};
+} catch {
+  usedMemories = {};
+}
+const used = new Map(Object.entries(usedMemories));
+const memory = pickProactiveMemory(records, {
+  now,
+  minWeight: config.proactive?.minWeight ?? 0.5,
+  used,
+});
 if (memory !== undefined) {
-  candidates.push({ source: 'memory', material: memory.text.slice(0, 120), weight: 0.55 });
+  candidates.push({ source: 'memory', material: describeMemory(memory).slice(0, 120), weight: 0.55 });
 }
 
 // 上次她问过但主人没回的问题（2 小时以前的，避免刚问就追）
@@ -155,6 +167,13 @@ await eventStore.append({
   completionTokens: result.usage.completionTokens,
 });
 await governor.record('private', owner, text);
+if (chosen.source === 'memory' && memory !== undefined) {
+  usedMemories[memory.id] = Date.now();
+  await writeFile(usedPath, JSON.stringify({ v: 1, used: usedMemories }, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  }).catch(() => undefined);
+}
 if (chosen.source === 'intent' && dueIntent !== undefined) {
   await intentStore.mark(dueIntent.id, 'done');
 }

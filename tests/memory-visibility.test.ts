@@ -69,3 +69,15 @@ test('历史群的记忆只在那一个群可见，不进私聊', () => {
   const ownerFact = record(['owner', 'reflection'], '主人的偏好');
   assert.equal(visibleForChannel([ownerFact], { chatType: 'private', chatId: '1000000001' }, 'owner').length, 1);
 });
+
+test('聊天模式：群聊也能读到私聊来源的记忆（双向互通）', () => {
+  const privateNote = record(['owner', 'private', 'chat:1001', 'auto'], '私聊');
+  const groupNote = record(['group', 'chat:2002', 'auto'], '群里的');
+  const groupView = visibleForChannel(
+    [privateNote, groupNote],
+    { chatType: 'group', chatId: '2002' },
+    'owner',
+    true,
+  );
+  assert.deepEqual(groupView.map((r) => r.id).sort(), ['群里的', '私聊'].sort());
+});

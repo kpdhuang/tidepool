@@ -180,3 +180,45 @@ test('拟人投递：打字期间亮「正在输入」，最后取消', async ()
   assert.ok(typing.includes(true), '应该亮过输入状态');
   assert.equal(typing.at(-1), false, '关闭输入状态必须落在发送之后');
 });
+
+test('私聊整段一条发出去：不拆句、不截断', async () => {
+  const sent: OutgoingMessage[] = [];
+  const long = '第一句说的是这个事。'.repeat(20);
+  await deliverReply(
+    { transport: transport(sent), identity, humanize: true, singleMessage: true },
+    message(),
+    long,
+    '',
+  );
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.text, long);
+});
+
+test('长回复不截断：拆成更多短句，但内容要完整发完', async () => {
+  const sent: OutgoingMessage[] = [];
+  const long = '第一句话说清楚。第二句补充细节。第三句给个例子。第四句收个尾。这是最后一句。';
+  await deliverReply(
+    { transport: transport(sent), identity, humanize: true, allowLongReply: true },
+    message(),
+    long,
+    '',
+  );
+  const joined = sent.map((m) => m.text).join('');
+  assert.ok(sent.length >= 4);
+  assert.ok(joined.includes('这是最后一句'));
+  assert.ok(joined.includes('第一句话说清楚'));
+});
+
+test('助手回答：按句拆条但保留列表格式', async () => {
+  const sent: OutgoingMessage[] = [];
+  await deliverReply(
+    { transport: transport(sent), identity, humanize: true, allowLongReply: true, rawFormat: true },
+    message(),
+    '结论：可以。\n1. 先装依赖。\n2. 再跑脚本。',
+    '',
+  );
+  const joined = sent.map((m) => m.text).join('\n');
+  assert.ok(sent.length >= 3);
+  assert.ok(joined.includes('1. 先装依赖'));
+  assert.ok(joined.includes('2. 再跑脚本'));
+});

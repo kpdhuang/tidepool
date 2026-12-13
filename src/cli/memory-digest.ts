@@ -34,6 +34,7 @@ const prompt = [
   '从下面的对话碎片里提炼不超过 6 条值得长期记住的事实或偏好。',
   '只写主人明确表达过的：喜好、习惯、关系、正在做的事。一行一条，不超过 50 字。',
   '不要寒暄、不要猜测、不要短命信息。没有值得记的就输出空。',
+  '不要记工具、指令、代码、系统内部实现（!命令、mock、token、配置、报错、限额、计费）。',
   '',
   ...candidates.map((record, index) => `${index + 1}. ${record.text.replace(/\s+/g, ' ').slice(0, 200)}`),
 ].join('\n');
@@ -50,8 +51,9 @@ try {
   });
   text = result.text;
 } catch (error) {
-  console.error('[memory-digest] 模型调用失败:', error);
-  process.exit(1);
+  // 断网/DNS 抖动不该让 timer 单元变成 failed；下次到点再消化。
+  console.error('[memory-digest] 模型不可用，跳过本次:', error instanceof Error ? error.message : String(error));
+  process.exit(0);
 }
 
 const existing = new Set(
@@ -63,7 +65,9 @@ const lines = text
   .split('\n')
   .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.、)])\s*/u, '').trim())
   .filter((line) => line.length >= 4 && line.length <= 100)
-  .filter((line) => !/^```/u.test(line));
+  .filter((line) => !/^```/u.test(line))
+  // 工具/系统内部实现不进长期记忆，免得她以后没话找话时翻出来讲
+  .filter((line) => !/(^|\s)![\p{L}]+|mock|token|谷价|限流|额度|接口|报错|docker|systemd/iu.test(line));
 
 let added = 0;
 for (const line of lines) {

@@ -14,6 +14,12 @@ export interface DeliverDeps {
   identity: PolicyConfig;
   /** 拟人投递：长回复拆段 + 打字间隔（测试可关） */
   humanize?: boolean;
+  /** 整段一条发出去：不按句拆、不截断（助手式长回答用） */
+  singleMessage?: boolean;
+  /** 长回复不截断（拆成更多短句慢慢发，而不是砍掉后半段） */
+  allowLongReply?: boolean;
+  /** 不改写格式（助手回答保留列表/加粗，只按句拆条） */
+  rawFormat?: boolean;
   stickers?: StickerPipeline;
   speaker?: SpeakerPort;
   /** 每发出一条就回调一次，让 Agent 记进短期上下文 */
@@ -28,8 +34,10 @@ export interface DeliverDeps {
   gapMs?: [number, number];
   /** 分句之间的间隔（主人对话：一句一句发，间隔几秒） */
   segmentGapMs?: [number, number];
-  /** 主人对话：绕过软限速（突发/每小时/去重），但风控暂停仍然生效 */
+  /** 主人对话：绕过软限速（突发/每小时），但风控暂停仍然生效 */
   bypassSoftCaps?: boolean;
+  /** 连「同一句话不重发」也跳过（主人私聊不限） */
+  bypassDedupe?: boolean;
   /** gate 最多等多久；超时就按当前状态处理（避免长时间阻塞消息队列） */
   maxWaitMs?: number;
   /** 同会话来了新消息时返回 true：停止剩余分段，把位置让给新消息 */
@@ -85,8 +93,15 @@ export async function deliverReply(
     const waited = await sleepUnlessAborted(Math.min(deps.initialDelayMs ?? 0, 600_000), deps.shouldAbort);
     if (!waited) return false;
   }
-  const styled = deps.humanize === true ? shortenReply(humanizeReply(replyText)) : replyText;
-  const segments = deps.humanize === true ? splitReply(styled) : [replyText];
+  const split = deps.humanize === true && deps.singleMessage !== true;
+  const styled = split
+    ? deps.rawFormat === true
+      ? replyText
+      : deps.allowLongReply === true
+        ? humanizeReply(replyText)
+        : shortenReply(humanizeReply(replyText))
+    : replyText;
+  const segments = split ? splitReply(styled) : [replyText];
   let sent = false;
   for (let index = 0; index < segments.length; index += 1) {
     if (deps.shouldAbort?.() === true) break;
@@ -102,6 +117,7 @@ export async function deliverReply(
       !(await deps.governor.gate(message.chatType, message.chatId, text, flags, {
         ...(deps.gapMs !== undefined ? { gapMs: deps.gapMs } : {}),
         ...(deps.bypassSoftCaps === true ? { bypassSoftCaps: true } : {}),
+        ...(deps.bypassDedupe === true ? { bypassDedupe: true } : {}),
         ...(deps.maxWaitMs !== undefined ? { maxWaitMs: deps.maxWaitMs } : {}),
       }))
     ) {
@@ -131,7 +147,7 @@ export async function deliverReply(
       }
     }
     if (sendError !== undefined) {
-      console.error('[deliver] 发送失败:', sendError instanceof Error ? sendError.message : sendError);
+      console.error('[deliver] text send failed');
       await deps.governor?.noteFailure?.();
       return sent;
     }
@@ -156,8 +172,8 @@ export async function deliverReply(
           images: [{ url: replySticker.url, file: replySticker.file }],
         });
         await deps.governor?.noteSuccess?.();
-      } catch (error) {
-        console.error('[deliver] 表情包发送失败:', error instanceof Error ? error.message : error);
+      } catch {
+        console.error('[deliver] sticker send failed');
         await deps.governor?.noteFailure?.();
         return sent;
       }

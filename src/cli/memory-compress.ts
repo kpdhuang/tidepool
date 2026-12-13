@@ -41,6 +41,7 @@ for (const batch of batches) {
   const prompt = [
     '把下面的记忆压缩成不超过 8 条短事实，每条不超过 60 字，一行一条，只输出内容本身。',
     '要求：保留人物、偏好、时间、结论；合并重复；删掉寒暄、广告、无信息量的话。',
+    '工具指令、代码、系统内部实现（!命令、mock、token、配置、报错、限额）一律不要保留。',
     '',
     ...batch.map((record, index) => `${index + 1}. [${record.kind}] ${record.text.replace(/\s+/g, ' ').slice(0, 300)}`),
   ].join('\n');

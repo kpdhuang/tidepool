@@ -33,3 +33,19 @@ test('没有搜索意图时不调用搜索', async () => {
   assert.ok(ctx?.includes('t'));
   assert.equal(called, 1);
 });
+
+test('当场查：疑问句里的陌生词也能推断出来', async () => {
+  const { inferSearchQuery } = await import('../src/app/web-context.js');
+  assert.equal(inferSearchQuery('MCP是什么'), 'MCP');
+  assert.equal(inferSearchQuery('什么是 MCP'), 'MCP');
+  assert.equal(inferSearchQuery('你知道 LM Studio 吗'), 'LM Studio');
+  assert.equal(inferSearchQuery('「量子纠缠」是什么'), '量子纠缠');
+  assert.equal(inferSearchQuery('为什么天是蓝的'), '为什么天是蓝的');
+  assert.equal(inferSearchQuery('固态电池怎么样'), '固态电池');
+  // 泛泛的话不要乱查
+  assert.equal(inferSearchQuery('这是什么'), null);
+  assert.equal(inferSearchQuery('今天好累'), null);
+  assert.equal(inferSearchQuery(''), null);
+  // 显式搜索保持原样
+  assert.equal(inferSearchQuery('搜一下 天气'), '天气');
+});

@@ -13,7 +13,7 @@ export interface GovernorConfig {
   groupGapMs: [number, number];
   /** 全局每分钟上限 */
   perMinute: number;
-  /** 10 分钟窗口内最多发多少条（防连珠炮） */
+  /** 同一个会话在 burstWindowMs 内最多发多少条（防连珠炮；按会话算，别串台） */
   burstMax: number;
   burstWindowMs: number;
   /** 每天上限 */
@@ -39,7 +39,7 @@ export const DEFAULT_GOVERNOR: GovernorConfig = {
   perMinute: 2,
   burstMax: 12,
   burstWindowMs: 10 * 60_000,
-  dailyCap: 300,
+  dailyCap: 500,
   dedupeMs: 7 * 24 * 3_600_000,
   minDedupeChars: 8,
   pausedFlags: ['data/qq-flapping', 'data/qq-risk-controlled'],
@@ -126,23 +126,30 @@ export function decideSend(state: SendState, input: DecideInput): Decision {
     if (window.some((item) => item.link)) return { action: 'skip', reason: 'link-cap' };
   }
 
-  const hourly = countInWindow(state.hourly[input.chatId] ?? [], input.now, 3_600_000);
-  if (hourly >= config.chatHourlyCap[input.chatType]) {
-    return { action: 'skip', reason: 'chat-hourly' };
-  }
-
   if (state.day === input.day && state.count >= config.dailyCap) {
     return { action: 'skip', reason: 'daily-cap' };
   }
 
-  const inMinute = state.global.filter((ts) => input.now - ts < 60_000);
-  if (inMinute.length >= config.perMinute) {
-    const oldest = Math.min(...inMinute);
-    return { action: 'wait', waitMs: oldest + 60_000 - input.now, reason: 'per-minute' };
-  }
+  // 同一条回复拆出来的后续分段不算「新的一条」：首段已经过闸门，
+  // 这里再按分钟/突发卡，会把一句话拆成几十秒才说完。
+  if (input.burst !== true) {
+    // 每小时上限只算「新开一条回复」；同一条回复拆出来的后续分段不重复计数，
+    // 否则她自己把额度发完，对话中间就突然沉默了。
+    const hourly = countInWindow(state.hourly[input.chatId] ?? [], input.now, 3_600_000);
+    if (hourly >= config.chatHourlyCap[input.chatType]) {
+      return { action: 'skip', reason: 'chat-hourly' };
+    }
+    const inMinute = state.global.filter((ts) => input.now - ts < 60_000);
+    if (inMinute.length >= config.perMinute) {
+      const oldest = Math.min(...inMinute);
+      return { action: 'wait', waitMs: oldest + 60_000 - input.now, reason: 'per-minute' };
+    }
 
-  if (countInWindow(state.global, input.now, config.burstWindowMs) >= config.burstMax) {
-    return { action: 'skip', reason: 'burst-cap' };
+    // 按会话算：私聊连聊十几句，不该把群里的回复额度一起吃掉。
+    const chatBurst = countInWindow(state.hourly[input.chatId] ?? [], input.now, config.burstWindowMs);
+    if (chatBurst >= config.burstMax) {
+      return { action: 'skip', reason: 'burst-cap' };
+    }
   }
 
   if (input.burst !== true) {
@@ -273,7 +280,13 @@ export class SendGovernor {
     chatId: string,
     text: string,
     flags: SendFlags = {},
-    options: { maxWaitMs?: number; gapMs?: [number, number]; bypassSoftCaps?: boolean } = {},
+    options: {
+      maxWaitMs?: number;
+      gapMs?: [number, number];
+      bypassSoftCaps?: boolean;
+      /** 连「同一句话不重发」也跳过（主人私聊不限） */
+      bypassDedupe?: boolean;
+    } = {},
   ): Promise<boolean> {
     const state = await this.load();
     // 会话间隔只抽一次：等待后重试时若重新抽到更大的间隔，会被误判成「等不到」而丢消息。
@@ -286,13 +299,12 @@ export class SendGovernor {
         ...(bypass
           ? {
               // 主人私聊要快，但不能没有聚合上限：0.2 秒一条连发是机器特征
-              perMinute: Math.max(this.config.perMinute, 8),
-              burstMax: Math.max(this.config.burstMax, 30),
+              perMinute: Math.max(this.config.perMinute, 30),
+              burstMax: Math.max(this.config.burstMax, 300),
               dailyCap: Math.max(this.config.dailyCap, 600),
-              // 去重保留：连续复读同一句仍是异常
-              dedupeMs: this.config.dedupeMs,
+              dedupeMs: options.bypassDedupe === true ? 0 : this.config.dedupeMs,
               chatHourlyCap: {
-                private: Math.max(this.config.chatHourlyCap.private, 120),
+                private: Math.max(this.config.chatHourlyCap.private, 300),
                 group: this.config.chatHourlyCap.group,
               },
             }

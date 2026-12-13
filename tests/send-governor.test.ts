@@ -156,3 +156,90 @@ test('治理内核视图：send/wait/skip → allow/defer/deny', async () => {
     reason: 'duplicate',
   });
 });
+
+test('burst 按会话算：私聊连聊不挤占群里的额度', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-burst-chat-'));
+  const path = join(dir, 'state.json');
+  const now = 1_000_000;
+  const governor = new SendGovernor({
+    statePath: path,
+    healthPath: join(dir, 'health.json'),
+    now: () => now,
+    config: {
+      pausedFlags: [],
+      burstMax: 2,
+      burstWindowMs: 600_000,
+      privateGapMs: [0, 0],
+      groupGapMs: [0, 0],
+      perMinute: 99,
+      chatHourlyCap: { private: 99, group: 99 },
+    },
+  });
+
+  for (const text of ['一', '二', '三']) {
+    await governor.gate('private', 'c1', text);
+    await governor.record('private', 'c1', text);
+  }
+  assert.equal(await governor.gate('private', 'c1', '第四条'), false);
+
+  // 同一个 10 分钟窗口里，群里没发过，照常能发
+  assert.equal(await governor.gate('group', 'g1', '群里第一句'), true);
+  await rm(dir, { recursive: true, force: true });
+});
+
+test('同一回复的后续分段不被每分钟上限拖慢', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-burst-seg-'));
+  const path = join(dir, 'state.json');
+  const now = 1_000_000;
+  const governor = new SendGovernor({
+    statePath: path,
+    healthPath: join(dir, 'health.json'),
+    now: () => now,
+    config: {
+      pausedFlags: [],
+      perMinute: 1,
+      burstMax: 2,
+      privateGapMs: [0, 0],
+      groupGapMs: [0, 0],
+      chatHourlyCap: { private: 99, group: 99 },
+    },
+  });
+
+  await governor.gate('group', 'g', '第一段');
+  await governor.record('group', 'g', '第一段');
+  // 第二段是同一句回复的延续：不该被 per-minute 卡住
+  assert.equal(await governor.gate('group', 'g', '第二段', { burst: true }), true);
+  await rm(dir, { recursive: true, force: true });
+});
+
+test('分段不重复计入每小时上限', () => {
+  const s = state();
+  s.hourly['c1'] = [base.now - 1_000, base.now - 2_000, base.now - 3_000];
+  const config = { ...DEFAULT_GOVERNOR, chatHourlyCap: { private: 2, group: 12 } };
+  assert.deepEqual(decideSend(s, { ...base, config }), { action: 'skip', reason: 'chat-hourly' });
+  // 同一条回复的后续分段不算「新开一条」
+  assert.deepEqual(decideSend(s, { ...base, config, burst: true }), { action: 'send' });
+});
+
+test('主人私聊 bypass 后，分条发得再密也不会沉默', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-bypass-'));
+  const path = join(dir, 'state.json');
+  const now = 1_000_000;
+  const governor = new SendGovernor({
+    statePath: path,
+    healthPath: join(dir, 'health.json'),
+    now: () => now,
+    random: () => 0.5,
+    pause: async () => undefined,
+    config: { pausedFlags: [], privateGapMs: [0, 0], dedupeMs: 0 },
+  });
+  for (let i = 0; i < 40; i += 1) {
+    const text = `第${i}句，这是一条足够长的回复。`;
+    assert.equal(
+      await governor.gate('private', 'c1', text, {}, { bypassSoftCaps: true, bypassDedupe: true, maxWaitMs: 0 }),
+      true,
+    );
+    await governor.record('private', 'c1', text);
+  }
+  await rm(dir, { recursive: true, force: true });
+});

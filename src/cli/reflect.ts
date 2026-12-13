@@ -28,23 +28,31 @@ const conversation = recent.map((line) => `${line.self === true ? '她' : '主�
 const existing = await storage.query({ limit: 100 });
 const known = new Set(existing.map((record) => record.text.trim()));
 
-const result = await models.resolve('fast').complete({
-  messages: [
-    { role: 'system', content: '只输出 JSON，不要解释。' },
-    {
-      role: 'user',
-      content: [
-        '从下面这段聊天里提炼最多 3 条对以后聊天长期有用的事实或偏好（例如作息、口味、在做什么项目、说话习惯）。',
-        '只写有明确依据的，不要写寒暄和琐事；每条不超过 40 字。',
-        '输出格式：{"facts":["...","..."]}',
-        '',
-        conversation,
-      ].join('\n'),
-    },
-  ],
-  budgetTokens: 200,
-  capability: 'L2',
-});
+let result;
+try {
+  result = await models.resolve('fast').complete({
+    messages: [
+      { role: 'system', content: '只输出 JSON，不要解释。' },
+      {
+        role: 'user',
+        content: [
+          '从下面这段聊天里提炼最多 3 条对以后聊天长期有用的事实或偏好（例如作息、口味、在做什么项目、说话习惯）。',
+          '只写有明确依据的，不要写寒暄和琐事；每条不超过 40 字。',
+        '不要记工具、指令、代码和系统内部实现。',
+          '输出格式：{"facts":["...","..."]}',
+          '',
+          conversation,
+        ].join('\n'),
+      },
+    ],
+    budgetTokens: 200,
+    capability: 'L2',
+  });
+} catch (error) {
+  // 断网/API 超时不该让 timer 单元变成 failed；下次到点再试。
+  console.log(`reflect: 模型不可用，跳过本次（${error instanceof Error ? error.message : String(error)}）`);
+  process.exit(0);
+}
 
 const match = /\{[\s\S]*\}/.exec(result.text);
 if (match === null) process.exit(0);

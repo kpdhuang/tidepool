@@ -57,3 +57,24 @@ test('白名单群按已熟悉处理', async () => {
   assert.equal(await store.groupFamiliarity('1000000005'), 0.5);
   await rm(dir, { recursive: true, force: true });
 });
+
+test('两个进程同时写关系库：不互相覆盖、不因共用 tmp 报错', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tidepool-rel3-'));
+  const file = join(dir, 'relations.json');
+  const a = new RelationStore(file);
+  const b = new RelationStore(file);
+  await a.seed([{ chatId: '1000000003', familiarity: 0.5 }]);
+
+  // 两个实例模拟 agent 和 proactive 两个进程并发 observe
+  await Promise.all([
+    a.observe(message('1000000001'), 'owner'),
+    b.observe(message('1000000005'), 'stranger'),
+    a.observe(message('1000000006'), 'stranger'),
+  ]);
+
+  const group = await a.groupFamiliarity('1000000003');
+  assert.ok(group > 0.5, `三次 observe 都要落盘，实际熟悉度 ${group}`);
+  assert.equal(await a.senderFamiliarity('1000000003', '1000000001'), 1);
+  assert.ok((await a.senderFamiliarity('1000000003', '1000000006')) !== undefined);
+  await rm(dir, { recursive: true, force: true });
+});

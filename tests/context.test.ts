@@ -189,3 +189,49 @@ test('身体在场摘要会进系统提示', () => {
   const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
   assert.ok(system.includes('身体：mock，电量 80%'));
 });
+
+test('记忆避重：最近用过的不会再塞进 prompt，并回报本轮选中的 id', () => {
+  const builder = new DefaultContextBuilder({ persona, memoryLimit: 2, budgetChars: 4000 });
+  const mem = (id: string, text: string, weight: number) => ({
+    v: 1 as const,
+    id,
+    text,
+    kind: 'fact' as const,
+    tags: [],
+    weight,
+    source: 'test',
+    status: 'active' as const,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  });
+  const selected: string[] = [];
+  builder.build({
+    message: {
+      v: 1, id: 'm', channel: 'mock', chatType: 'private', chatId: 'c',
+      senderId: '1000000001', text: '在吗', mentions: [], at: '2026-12-01T02:00:00.000Z',
+    },
+    capability: 'L2',
+    memories: [mem('a', '喜欢猫', 0.9), mem('b', '喜欢狗', 0.8)],
+    now: new Date('2026-12-01T02:00:00.000Z'),
+    excludeMemoryIds: ['a'],
+    onMemoriesSelected: (ids) => selected.push(...ids),
+  });
+  assert.deepEqual(selected, ['b']);
+});
+
+test('群聊：当前消息带发言人，避免把群友的话当成对自己说', () => {
+  const builder = new DefaultContextBuilder({ persona, memoryLimit: 1, budgetChars: 3000 });
+  const messages = builder.build({
+    message: {
+      v: 1, id: 'm', channel: 'mock', chatType: 'group', chatId: 'g',
+      senderId: '2001', senderName: '芹', text: '那是你虚', mentions: [], at: '2026-12-01T02:00:00.000Z',
+    },
+    capability: 'L0',
+    memories: [],
+    now: new Date('2026-12-01T02:00:00.000Z'),
+  });
+  const user = messages.filter((m) => m.role === 'user').map((m) => m.content).join('\n');
+  assert.match(user, /^芹：那是你虚/);
+  const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
+  assert.match(system, /多半是在说另一个群友/);
+});
