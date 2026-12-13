@@ -1,0 +1,11 @@
+[Unit]
+Description=Run autonomous research three times a day
+
+[Timer]
+OnCalendar=*-*-* 10:30:00
+OnCalendar=*-*-* 14:30:00
+OnCalendar=*-*-* 18:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

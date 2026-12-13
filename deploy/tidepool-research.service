@@ -1,0 +1,14 @@
+[Unit]
+Description=Tidepool autonomous research (web topics -> memory)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@INSTALL_DIR@
+Environment=HOME=@HOME@
+Environment=TIDEPOOL_CONFIG=@INSTALL_DIR@/config/tidepool.json
+ExecStart=/usr/bin/node dist/src/cli/research.js
+Nice=5
