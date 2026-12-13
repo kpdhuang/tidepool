@@ -67,13 +67,13 @@ export class OneBotTransport implements TransportPort {
 
     socket.addEventListener('open', () => {
       this.openedAt = Date.now();
-      console.log('[onebot] connected:', this.options.url);
+      console.log('[onebot] connected');
     });
     socket.addEventListener('message', (event) => {
       void this.onFrame(event);
     });
     socket.addEventListener('close', () => {
-      console.warn('[onebot] closed:', this.options.url);
+      console.warn('[onebot] closed');
       this.socket = undefined;
       if (this.closed) return;
       if (this.options.reconnectDelayMs === 0) return;
@@ -88,9 +88,8 @@ export class OneBotTransport implements TransportPort {
         console.warn(`[onebot] 重连第 ${this.retries} 次，${Math.round(delay / 1000)} 秒后重试`);
       }
     });
-    socket.addEventListener('error', (event) => {
-      const message = typeof event === 'object' && event !== null && 'message' in event ? String((event as { message?: unknown }).message) : 'unknown';
-      console.error('[onebot] error:', message);
+    socket.addEventListener('error', () => {
+      console.error('[onebot] socket error');
     });
   }
 

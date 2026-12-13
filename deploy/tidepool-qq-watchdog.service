@@ -1,0 +1,14 @@
+[Unit]
+Description=Tidepool QQ bridge watchdog (restart NapCat when the OneBot handshake dies)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@INSTALL_DIR@
+Environment=HOME=@HOME@
+Environment=TIDEPOOL_CONFIG=@INSTALL_DIR@/config/tidepool.json
+ExecStart=/usr/bin/node dist/src/cli/qq-watchdog.js
+Nice=5
