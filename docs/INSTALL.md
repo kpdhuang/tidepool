@@ -120,6 +120,20 @@ curl -s -X POST http://127.0.0.1:3111/say \
 curl -s http://127.0.0.1:8090/api/summary | head -c 200
 ```
 
+## 7.5 终端（本机 / 手机）
+
+- 本机：`ttyd-terminal.service` 只监听 `127.0.0.1:7681`，仪表盘点 CMD 整页跳过去，`← 仪表盘` 返回。
+- 手机：`tidepool-remote-terminal.service` 通过 unix socket 接入 Tailscale Serve，只放行本机所属
+  Tailscale 账号（安装时用 `tailscale status` 生成 `/etc/tidepool/remote-terminal.env`）。
+  第一次需要手动建入口（一次性）：
+
+  ```bash
+  sudo tailscale serve --bg --https=8444 unix:/run/tidepool-remote-terminal/proxy.sock
+  ```
+
+  之后手机开仪表盘点 CMD 即可；`node scripts/ops-smoke.mjs --remote-url https://<host>:8444/`
+  能验证到网关，真实手机仍需手动输入一次命令确认。
+
 ## 8. 升级 / 回滚
 
 ```bash

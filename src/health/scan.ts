@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { probeOneBot } from '../adapters/onebot/probe.js';
+import { inSleepWindow } from '../app/qq-watchdog.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -45,7 +47,14 @@ export function parseTestStats(output: string): { pass: number; fail: number } {
  * 零模型健康巡检：测试、服务、QQ、审计、磁盘、权限。
  * 只有发现问题时才值得花 token。
  */
-export async function scanHealth(options: { exec?: HealthExec; skipTests?: boolean } = {}): Promise<HealthReport> {
+export async function scanHealth(
+  options: {
+    exec?: HealthExec;
+    skipTests?: boolean;
+    /** 测试用：替换真实的 OneBot 握手探针 */
+    onebotProbe?: (target: { url: string; accessToken?: string }, timeoutMs?: number) => Promise<boolean>;
+  } = {},
+): Promise<HealthReport> {
   const root = process.env.TIDEPOOL_ROOT ?? process.cwd();
   let loginPaused = false;
   try {
@@ -105,13 +114,64 @@ export async function scanHealth(options: { exec?: HealthExec; skipTests?: boole
   });
 
   // 看监听而不是看某一刻的 ESTABLISHED：掉线重连的瞬间不该判失败
-  const sockets = await exec('ss', ['-ltn']);
-  const listening = sockets.stdout.split('\n').some((line) => line.includes(':3001'));
+  // 网络状态：校园网 23:00–07:00 会断，这段时间 QQ 连不上是预期内的。
+  const route = await exec('ip', ['route', 'show', 'default']);
+  const iface = /dev (\S+)/.exec(route.stdout)?.[1];
+  const link = iface === undefined ? { stdout: '' } : await exec('networkctl', ['status', iface, '--no-pager']);
+  const networkOnline = /Online state:\s*online/.test(link.stdout);
+  const sleepWindow = inSleepWindow(new Date(), process.env.SLEEP_START ?? '23:00', process.env.SLEEP_END ?? '07:00');
   checks.push({
-    name: 'onebot:3001',
-    ok: listening || loginPaused,
-    detail: listening ? 'listening' : loginPaused ? 'paused' : 'not listening',
+    name: 'network',
+    ok: networkOnline || sleepWindow,
+    detail: networkOnline ? `${iface ?? 'iface'} online` : sleepWindow ? 'offline（夜间断网窗口，预期内）' : 'offline',
   });
+
+  // 只查端口 listening 会漏掉「进程活着但桥挂了」：做一次真实握手。
+  let onebotOk = false;
+  let onebotDetail = 'handshake failed';
+  if (loginPaused) {
+    onebotDetail = 'paused';
+  } else if (!networkOnline) {
+    // 没网就别去握手了：等网络回来 NapCat 会自己重连
+    onebotOk = sleepWindow;
+    onebotDetail = sleepWindow ? 'skipped: 夜间断网窗口' : 'network offline';
+  } else {
+    try {
+      const raw = JSON.parse(
+        await readFile(`${root}/config/tidepool.json`, 'utf8'),
+      ) as { transport?: { url?: string; accessToken?: string } };
+      const target = { url: raw.transport?.url ?? 'ws://127.0.0.1:3001', ...(raw.transport?.accessToken !== undefined ? { accessToken: raw.transport.accessToken } : {}) };
+      const probe = options.onebotProbe ?? probeOneBot;
+      onebotOk = await probe(target, 4_000);
+      onebotDetail = onebotOk ? 'handshake ok' : 'handshake failed';
+      if (!onebotOk) {
+        // NapCat 刚重启、或网络刚恢复时会短暂握不上手：等几秒再试一次再判红
+        await new Promise((resolve) => setTimeout(resolve, 4_000));
+        onebotOk = await probe(target, 4_000);
+        onebotDetail = onebotOk ? 'handshake ok（重试后）' : 'handshake failed';
+      }
+    } catch (error) {
+      onebotDetail = `handshake error: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  checks.push({
+    name: 'onebot',
+    ok: onebotOk || loginPaused,
+    detail: onebotDetail,
+  });
+
+  // 看门狗重启多次仍连不上时会在 data/qq-bridge-stuck 留标记：需要人工扫码/排查
+  try {
+    const stuckRaw = await readFile(`${root}/data/qq-bridge-stuck`, 'utf8');
+    const stuck = JSON.parse(stuckRaw) as { at?: string; note?: string };
+    checks.push({
+      name: 'qq-bridge',
+      ok: false,
+      detail: `需要人工：${stuck.note ?? 'NapCat 重启多次仍不可用'}（${stuck.at ?? ''}）`,
+    });
+  } catch {
+    // 没标记就正常
+  }
 
   let auditFailures = 0;
   try {
@@ -139,11 +199,21 @@ export async function scanHealth(options: { exec?: HealthExec; skipTests?: boole
   checks.push({ name: 'disk', ok: usePercent < 90, detail: `${usePercent}%` });
 
   const clock = await exec('timedatectl', ['show', '-p', 'NTPSynchronized']);
-  checks.push({
-    name: 'clock',
-    ok: clock.stdout.includes('yes'),
-    detail: clock.stdout.trim() || 'unknown',
-  });
+  if (clock.stdout.includes('yes')) {
+    checks.push({ name: 'clock', ok: true, detail: clock.stdout.trim() });
+  } else {
+    // 校园网夜里断、NTP 可能还没重新同步，但时钟未必偏；用 HTTP Date 头核对真实偏差
+    const skew = await httpClockSkewMs();
+    const ok = skew !== undefined && Math.abs(skew) <= 5_000;
+    checks.push({
+      name: 'clock',
+      ok,
+      detail:
+        skew === undefined
+          ? `${clock.stdout.trim() || 'NTPSynchronized=no'}（无法联网核对）`
+          : `${ok ? 'NTP 未标同步，但' : '时钟偏差'} ${skew}ms`,
+    });
+  }
 
   const failed = await exec('systemctl', ['--failed', '--no-legend', '--no-pager']);
   const failedCount = failed.stdout.split('\n').filter((line) => line.trim().length > 0).length;
@@ -208,4 +278,28 @@ export async function scanHealth(options: { exec?: HealthExec; skipTests?: boole
     ok: checks.every((check) => check.ok),
     checks,
   };
+}
+
+/** 用 HTTP Date 头对齐真实时间，返回本机相对网络的偏差（毫秒）；失败返回 undefined。 */
+async function httpClockSkewMs(): Promise<number | undefined> {
+  for (const url of ['http://connect.rom.miui.com/generate_204', 'https://www.baidu.com/']) {
+    try {
+      const startedAt = Date.now();
+      const response = await fetch(url, {
+        method: 'HEAD',
+        signal: AbortSignal.timeout(3_000),
+        headers: { 'user-agent': 'tidepool-health' },
+      });
+      const header = response.headers.get('date');
+      if (header === null) continue;
+      const serverAt = Date.parse(header);
+      if (Number.isNaN(serverAt)) continue;
+      const receivedAt = Date.now();
+      const rtt = receivedAt - startedAt;
+      return Math.round(serverAt + rtt / 2 - receivedAt);
+    } catch {
+      // 换下一个源
+    }
+  }
+  return undefined;
 }

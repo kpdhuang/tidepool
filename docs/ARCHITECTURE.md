@@ -55,11 +55,26 @@ QQ/NapCat ──WS──▶ OneBotTransport ──▶ Agent.handle
 | 自优化 | 周日 08:40 | events + outcomes | `config/tuning.json` | 重启 tidepool |
 | 自学习 | 每天 08:20 | 最近主人对话 | 记忆（tag reflection） | 下一轮 prompt |
 | 记忆压缩 | 每天 08:34 | 记忆库 | 归档 + 压缩 | 下一轮检索 |
+| 自主查资料 | 每天 10:30 / 14:30 / 18:30 | 最近对话 + 兴趣 | 联网搜索/抓页/提炼 → 记忆（tag web/research）；白天最多顺手发一条 | 下一轮检索/聊天 |
 | 自检 | 每天 08:10 | 服务/端口/队列/权限 | `data/reports/health-latest.json` | 仪表盘/doctor |
 | 夜间维护 | 每天 07:55 | 镜像/日志/缓存 | 释放资源 | 当天运行 |
 
 `config/tuning.json` 是可回滚的覆盖层：删掉它或回退该文件再重启，就回到默认参数。
 边界由 `src/app/tuning.ts` 限定（概率 0.5–0.95、轮数 2–14、窗口 120–600s）。
+
+## 可观测性
+
+- **链路日志**：`src/telemetry/trace.ts` 用 `AsyncLocalStorage` 给每条 QQ 消息生成 `traceId`，
+  `qq.receive / qq.policy / qq.context / qq.model / qq.send / qq.turn` 每个阶段一行 JSON
+  （`event`、`status`、`traceId`、`channel`、`chatType`）。模型调用额外记
+  `model.usage`（tokens、成本、重试次数）。**只记结构化元数据，不记正文、提示词和凭据。**
+- **进程兜底**：`main.ts` 注册了 `unhandledRejection` / `uncaughtException` 处理，只记一行摘要，
+  不再让一次网络超时带走整个机器人；业务失败仍由各自链路记录并隔离。
+- **健康面板**：`GET /api/operational-health` 汇总 QQ 桥、最近接收、模型、发送、定时任务、
+  本地/远程终端。缺证据显示「未知」，不把「进程活着」当成「客户端可用」。
+- **冒烟**：`node scripts/ops-smoke.mjs --local-only`；手机入口用 `--remote-url` 校验到网关为止，
+  真实手机仍需手动点一次 CMD 并输入命令。
+- **资源**：Florence 视觉模型空闲 `VISION_IDLE_SECONDS`（默认 3600s）后卸载，带图时再加载。
 
 ## 工程约定
 

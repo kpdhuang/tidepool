@@ -84,6 +84,21 @@ else
   changed=0
   AS_USER=${SUDO_USER:-$(id -un)}
   AS_HOME=$(getent passwd "$AS_USER" | cut -d: -f6)
+  # 远程终端网关：只放行 tailnet 里这台机器所属账号的身份。
+  if [ -f deploy/remote-terminal.mjs ] && command -v tailscale >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    t_host=$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName // empty' | sed 's/\.$//')
+    t_owner=$(tailscale status --json 2>/dev/null | jq -r '(.User // {} | to_entries | map(.value.LoginName) | first) // empty')
+    if [ -n "$t_host" ] && [ -n "$t_owner" ]; then
+      if [ "$DRY" -eq 1 ]; then
+        echo "[dry-run] 写 /etc/tidepool/remote-terminal.env（TERMINAL_HOST=$t_host:8444）"
+      else
+        run sudo install -D -m 0644 deploy/remote-terminal.mjs /usr/local/lib/tidepool/remote-terminal.mjs
+        printf 'TERMINAL_HOST=%s:8444\nTERMINAL_OWNER=%s\n' "$t_host" "$t_owner" \
+          | sudo tee /etc/tidepool/remote-terminal.env >/dev/null
+        run sudo chmod 0644 /etc/tidepool/remote-terminal.env
+      fi
+    fi
+  fi
   # sway 配置单独渲染到 /etc/tidepool（避免改仓库里的文件）
   if [ -f deploy/sway-kiosk.conf ]; then
     run sudo mkdir -p /etc/tidepool
@@ -100,6 +115,10 @@ else
       echo "跳过 $name（没有 $AS_HOME/health/health-check.sh）"
       continue
     fi
+    if [ "$name" = "ttyd-terminal.service" ] && ! command -v ttyd >/dev/null 2>&1; then
+      echo "跳过 $name（没装 ttyd：sudo apt-get install ttyd）"
+      continue
+    fi
     rendered=$(mktemp)
     sed -e "s|@INSTALL_DIR@/deploy/sway-kiosk.conf|/etc/tidepool/sway-kiosk.conf|g" \
         -e "s|@USER@|$AS_USER|g" -e "s|@INSTALL_DIR@|$ROOT|g" -e "s|@HOME@|$AS_HOME|g" "$unit" > "$rendered"
@@ -113,7 +132,7 @@ else
     run sudo systemctl daemon-reload
   fi
   # 先起被依赖的服务，再起主进程
-  for unit in tidepool-tts tidepool-vision tidepool tidepool-dashboard tidepool-kiosk; do
+  for unit in tidepool-tts tidepool-vision tidepool tidepool-dashboard tidepool-kiosk ttyd-terminal tidepool-remote-terminal; do
     [ -f "deploy/$unit.service" ] && run sudo systemctl enable "$unit.service"
   done
   for unit in deploy/*.timer; do

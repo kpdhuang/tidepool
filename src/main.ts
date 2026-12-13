@@ -45,6 +45,17 @@ async function todaySpentFromEvents(path: string): Promise<number> {
   }
 }
 
+// 兜底：任何没接住的后台 Promise 都不该把整个 QQ 机器人带走。
+// 线上真实事故是 scheduler 里的一个网络超时把进程打崩（fetch ETIMEDOUT），
+// 重启期间消息全丢。这里只记一行摘要，具体失败仍由各自链路记录。
+process.on('unhandledRejection', (reason) => {
+  const detail = reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason);
+  console.error(`[tidepool] 未处理的 Promise 拒绝（进程继续）: ${detail.slice(0, 300)}`);
+});
+process.on('uncaughtException', (error) => {
+  console.error(`[tidepool] 未捕获异常（进程继续）: ${error.name}: ${error.message}`.slice(0, 300));
+});
+
 const configPath = process.argv[2] ?? process.env.TIDEPOOL_CONFIG ?? 'config/tidepool.json';
 const config = await loadConfig(configPath);
 
@@ -56,7 +67,7 @@ if (!lock.ok) {
 }
 
 const runtime = await bootstrap(config);
-const { clock, persona, storage, recentStore, governor, deferQueue, intents, relations, silenceOutcomes, webSearch, paths } = runtime;
+const { clock, persona, storage, recentStore, governor, deferQueue, intents, relations, silenceOutcomes, webSearch, imageSearch, paths } = runtime;
 
 const transport = buildTransports({
   onebot: { url: config.transport.url, accessToken: config.transport.accessToken },
@@ -111,6 +122,7 @@ const agent = assembleAgent({
   relations,
   silenceOutcomes,
   webSearch,
+  imageSearch,
   paths,
   glossary,
 });

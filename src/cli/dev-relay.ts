@@ -31,16 +31,26 @@ const strip = (text: string): string =>
     .replace(/^\[[^\]]+\][^\n]*\n/gm, '')
     .trim();
 
-const runAgent = async (text: string): Promise<string> => {
-  if (process.env.DEEPSEEK_API_KEY === undefined || process.env.DEEPSEEK_API_KEY.trim().length === 0) {
-    return '开发代理缺少 DEEPSEEK_API_KEY，我先记下来了，等有 key 再弄。';
+// Keep the bot's model and transport credentials out of the DSH process.
+const devEnv = (): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = {};
+  for (const name of ['HOME', 'PATH', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TERM', 'TMPDIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME']) {
+    if (process.env[name] !== undefined) env[name] = process.env[name];
   }
+  const deepseek = process.env.TIDEPOOL_DEV_DEEPSEEK_API_KEY?.trim();
+  const wawapi = process.env.TIDEPOOL_DEV_WAWAPI_API_KEY?.trim();
+  if (deepseek) env.DEEPSEEK_API_KEY = deepseek;
+  if (wawapi) env.WAWAPI_API_KEY = wawapi;
+  return env;
+};
+
+const runAgent = async (text: string): Promise<string> => {
   try {
     const { stdout, stderr } = await execFileAsync('dsh', ['headless', prompt(text)], {
       cwd: process.cwd(),
       timeout: 300_000,
       maxBuffer: 5_000_000,
-      env: { ...process.env, HOME: process.env.HOME ?? '' },
+      env: devEnv(),
     });
     const reply = strip(stdout) || strip(stderr);
     if (/no api key|missing api key|api key.*(missing|not configured)|未配置.*(key|密钥)|缺少.*key|没配.*key|没有.*key/i.test(reply)) {

@@ -20,6 +20,34 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, GLib, Gtk, WebKit2  # noqa: E402
 
 URL = os.environ.get("KIOSK_URL", "http://127.0.0.1:8090/?kiosk=1")
+
+# 全屏 WebKit 没有标签栏/地址栏，DSH 页面自身又没有返回入口：往每个非仪表盘
+# 页面注入一个固定的「← 仪表盘」按钮（Esc 同效）。GTK 的浮层压在 WebKit 的
+# 原生绘制面上不可靠，所以放在页面内部而不是窗口级。
+BACK_HOME = os.environ.get("KIOSK_HOME_URL", "").strip() or (URL.split("?")[0].rstrip("/") + "/?kiosk=1")
+BACK_JS = """
+(function () {
+  if (location.host === new URL(%r).host && location.pathname === "/") return;
+  var HOME = %r;
+  function mount() {
+    if (document.getElementById("tidepool-back")) return;
+    var a = document.createElement("a");
+    a.id = "tidepool-back";
+    a.href = HOME;
+    a.textContent = "← 仪表盘";
+    a.style.cssText = "position:fixed;top:8px;right:12px;z-index:2147483647;" +
+      "background:rgba(12,14,18,.78);color:#fff;border:1px solid rgba(255,255,255,.3);" +
+      "border-radius:12px;padding:8px 16px;font:20px/1.2 system-ui,sans-serif;" +
+      "text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35)";
+    document.documentElement.appendChild(a);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
+  else mount();
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { e.preventDefault(); location.href = HOME; }
+  }, true);
+})();
+""" % (BACK_HOME, BACK_HOME)
 RELOAD_SECONDS = int(os.environ.get("KIOSK_RELOAD_SECONDS", "900"))
 DEBUG = os.environ.get("KIOSK_DEBUG") == "1"
 DEBUG_LOG = "/tmp/kiosk-debug.log"
@@ -52,10 +80,21 @@ def main() -> int:
     window.set_decorated(False)
     window.set_default_size(2160, 1080)
 
-    view = WebKit2.WebView()
+    content = WebKit2.UserContentManager()
+    content.add_script(
+        WebKit2.UserScript.new(
+            BACK_JS,
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.END,
+            None,
+            None,
+        )
+    )
+    view = WebKit2.WebView.new_with_user_content_manager(content)
     view.set_hexpand(True)
     view.set_vexpand(True)
     view.load_uri(URL)
+
     window.add(view)
 
     def on_js(webview: WebKit2.WebView, result: object, _data: object) -> None:
@@ -97,6 +136,7 @@ def main() -> int:
             "row:(function(){var e=document.getElementById('cottageForm');if(!e)return null;var r=e.getBoundingClientRect();return [Math.round(r.top),Math.round(r.height)]})(),"
             "tabs:(function(){var e=document.querySelector('.char-nav');if(!e)return null;var r=e.getBoundingClientRect();return [Math.round(r.top),Math.round(r.height)]})(),"
             "banner:(function(){var e=document.getElementById('qqBanner');return e?[e.hidden,e.textContent]:null})(),privacy:(function(){var e=document.getElementById('privacy');return e?[e.className,getComputedStyle(e).opacity]:null})(),"
+            "back:(function(){var e=document.getElementById('tidepool-back');if(!e)return null;var r=e.getBoundingClientRect();return [e.textContent,Math.round(r.top),Math.round(r.left),Math.round(r.width),Math.round(r.height),getComputedStyle(e).zIndex]})(),"
             "href:location.href})",
             -1,
             None,
@@ -105,6 +145,10 @@ def main() -> int:
             on_js,
             None,
         )
+        return False
+
+    def on_console(_view: WebKit2.WebView, message: str, line: int, source: str) -> bool:
+        debug(f"console {source}:{line} {message}")
         return False
 
     def log_load(webview: WebKit2.WebView, event: WebKit2.LoadEvent) -> None:
@@ -131,7 +175,9 @@ def main() -> int:
         return False
 
     def reload(webview: WebKit2.WebView) -> bool:
-        webview.reload()
+        current = webview.get_uri() or ""
+        if current.split("?", 1)[0].split("#", 1)[0] == BACK_HOME.split("?", 1)[0]:
+            webview.reload()
         return True
 
     def log_size(_widget: object, _allocation: object) -> None:
