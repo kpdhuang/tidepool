@@ -35,7 +35,7 @@ BACK_JS = """
     a.id = "tidepool-back";
     a.href = HOME;
     a.textContent = "← 仪表盘";
-    a.style.cssText = "position:fixed;top:8px;right:12px;z-index:2147483647;" +
+    a.style.cssText = "position:fixed;top:8px;right:12px;z-index:99999;" +
       "background:rgba(12,14,18,.78);color:#fff;border:1px solid rgba(255,255,255,.3);" +
       "border-radius:12px;padding:8px 16px;font:20px/1.2 system-ui,sans-serif;" +
       "text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35)";

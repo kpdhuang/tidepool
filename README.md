@@ -117,8 +117,8 @@ sudo tailscale serve --bg --https=8443 http://127.0.0.1:39349   # D 按钮的手
 
 手机装 Tailscale、登录同一账号后：
 
-- 仪表盘：`http://tailnet.example.ts.net:8090`（或 `http://100.101.102.103:8090`）
-- SSH：`ssh me@100.101.102.103`（Tailscale SSH，免密钥）
+- 仪表盘：`http://tailnet.example.ts.net:8090`（或 `http://100.x.y.z:8090`）
+- SSH：`ssh <user>@100.x.y.z`（Tailscale SSH，免密钥）
 
 如果手机和树莓派在同一个热点/局域网，也可以直接开：
 
