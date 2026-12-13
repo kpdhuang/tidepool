@@ -22,6 +22,12 @@ export interface AgentEvent {
   confidence?: number;
   /** 推迟/沉默到什么时候失效 */
   expiresAt?: string;
+  /** 实际调用的模型名（如 deepseek-flash / gpt-6.3-astra） */
+  model?: string;
+  /** 强档失败后降级到便宜档重试过 */
+  fallback?: boolean;
+  /** 命中前缀缓存的输入 token，用来对账 */
+  cachedPromptTokens?: number;
   /** 决策时的时段与价格倍率，用来解释「为什么说 / 为什么不说」 */
   activity?: string;
   priceLabel?: string;

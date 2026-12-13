@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { DEFAULT_POLICY_CONFIG } from './policy/types.js';
-import type { PolicyEngineConfig } from './policy/types.js';
+import { DEFAULT_MODEL_ROUTING, DEFAULT_POLICY_CONFIG } from './policy/types.js';
+import type { ModelRoutingConfig, PolicyEngineConfig } from './policy/types.js';
+import { DEFAULT_GOVERNOR } from './app/send-governor.js';
+import type { GovernorConfig } from './app/send-governor.js';
 import { DEFAULT_STICKER_CONFIG, type StickerConfig } from './stickers/pipeline.js';
 import { DEFAULT_INITIATIVE, type InitiativeConfig } from './app/initiative.js';
 import { DEFAULT_SCHEDULE, type ScheduleConfig } from './app/schedule.js';
@@ -23,12 +25,42 @@ export interface TidepoolConfig {
     model: string;
     apiKey: string;
     pricePerMillion?: { input: number; output: number; cacheHitInput?: number };
+    /** 采样参数（中转站模型要求不同时覆盖） */
+    params?: {
+      temperature?: number;
+      frequencyPenalty?: number;
+      presencePenalty?: number;
+      reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
+      thinking?: 'enabled' | 'disabled';
+    };
+    /** 备用模型：面板上一键切换（primary / alt） */
+    alt?: {
+      name?: string;
+      baseUrl: string;
+      model: string;
+      apiKey?: string;
+      pricePerMillion?: { input: number; output: number; cacheHitInput?: number };
+      params?: {
+        temperature?: number;
+        frequencyPenalty?: number;
+        presencePenalty?: number;
+        reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
+        thinking?: 'enabled' | 'disabled';
+      };
+    };
     /** 强档模型（需要动脑的私聊）；不配就和 model 同一个 */
     strong?: {
       baseUrl?: string;
       model: string;
       apiKey?: string;
       pricePerMillion?: { input: number; output: number; cacheHitInput?: number };
+      params?: {
+      temperature?: number;
+      frequencyPenalty?: number;
+      presencePenalty?: number;
+      reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
+      thinking?: 'enabled' | 'disabled';
+    };
     };
   };
   storagePath: string;
@@ -95,9 +127,13 @@ export interface TidepoolConfig {
     sherpaUrl: string;
   };
   policy: PolicyEngineConfig;
+  /** 模型路由：默认便宜档，明确信号才升级（不配则用默认值） */
+  routing?: ModelRoutingConfig;
+  /** 发送治理（限速/间隔/上限）；不配就用 DEFAULT_GOVERNOR */
+  governor: GovernorConfig;
 }
 
-type RawSections = 'policy' | 'model' | 'transport' | 'vision' | 'paths' | 'asr' | 'bilibridge' | 'net' | 'speaker' | 'context' | 'initiative' | 'schedule' | 'presence' | 'channels';
+type RawSections = 'policy' | 'model' | 'transport' | 'vision' | 'paths' | 'asr' | 'bilibridge' | 'net' | 'speaker' | 'context' | 'initiative' | 'schedule' | 'presence' | 'channels' | 'governor';
 
 export type RawConfig = Omit<Partial<TidepoolConfig>, RawSections> & {
   policy?: Partial<PolicyEngineConfig>;
@@ -114,6 +150,7 @@ export type RawConfig = Omit<Partial<TidepoolConfig>, RawSections> & {
   schedule?: Partial<Omit<ScheduleConfig, 'defer'>> & { defer?: Partial<ScheduleConfig['defer']> };
   presence?: Partial<PresenceConfig>;
   channels?: TidepoolConfig['channels'];
+  governor?: Partial<GovernorConfig>;
 };
 
 export interface ConfigIssue {
@@ -149,7 +186,8 @@ export function buildConfig(raw: RawConfig, environment: NodeJS.ProcessEnv = pro
 
   const ownerIds = readList('TIDEPOOL_OWNER_IDS') ?? raw.ownerIds ?? [];
   const adminIds = readList('TIDEPOOL_ADMIN_IDS') ?? raw.adminIds ?? [];
-  const apiKey = (raw.model?.apiKey ?? '').trim() || read('DEEPSEEK_API_KEY') || '';
+  const apiKey =
+    (raw.model?.apiKey ?? '').trim() || read('TIDEPOOL_MODEL_KEY') || read('DEEPSEEK_API_KEY') || '';
   const modelBase = read('TIDEPOOL_MODEL_BASE_URL') ?? raw.model?.baseUrl ?? 'https://api.deepseek.com';
   const modelName = read('TIDEPOOL_MODEL') ?? raw.model?.model ?? 'deepseek-chat';
 
@@ -184,8 +222,10 @@ export function buildConfig(raw: RawConfig, environment: NodeJS.ProcessEnv = pro
     sherpaUrl: 'http://127.0.0.1:11436',
   };
 
+  const routing = parseRouting(raw.routing);
   return {
     ownerIds,
+    ...(routing !== undefined ? { routing } : {}),
     adminIds,
     transport: {
       url: read('TIDEPOOL_QQ_WS') ?? raw.transport?.url ?? 'ws://127.0.0.1:3001',
@@ -198,6 +238,15 @@ export function buildConfig(raw: RawConfig, environment: NodeJS.ProcessEnv = pro
       model: modelName,
       apiKey,
       pricePerMillion: raw.model?.pricePerMillion,
+      ...(raw.model?.params !== undefined ? { params: raw.model.params } : {}),
+      ...(raw.model?.alt !== undefined
+        ? {
+            alt: {
+              ...raw.model.alt,
+              apiKey: (raw.model.alt.apiKey ?? '').trim() || read('DEEPSEEK_API_KEY') || '',
+            },
+          }
+        : {}),
       ...(raw.model?.strong !== undefined ? { strong: raw.model.strong } : {}),
     },
     storagePath: read('TIDEPOOL_MEMORY_PATH') ?? raw.storagePath ?? dataPath('memory.json'),
@@ -273,6 +322,7 @@ export function buildConfig(raw: RawConfig, environment: NodeJS.ProcessEnv = pro
       ...(read('TIDEPOOL_AUDIO_DEVICE') !== undefined ? { device: read('TIDEPOOL_AUDIO_DEVICE') } : {}),
     },
     policy: { ...DEFAULT_POLICY_CONFIG, ...policyOverrides },
+    governor: { ...DEFAULT_GOVERNOR, ...raw.governor },
   };
 }
 
@@ -397,4 +447,25 @@ export async function loadConfig(path: string): Promise<TidepoolConfig> {
     throw new Error(`配置有问题：\n${errors.map((issue) => `- ${issue.field}: ${issue.message}`).join('\n')}`);
   }
   return config;
+}
+
+/** 路由配置：宽松解析，缺字段用默认值；数值非法就当没配。 */
+function parseRouting(raw: unknown): ModelRoutingConfig | undefined {
+  if (raw === undefined || raw === null || typeof raw !== 'object') return undefined;
+  const doc = raw as Record<string, unknown>;
+  const limit = Number(doc.strongDailyLimit);
+  const cap = Number(doc.strongCostCapCny);
+  const windowMs = Number(doc.escalationWindowMs);
+  const keywords = Array.isArray(doc.upgradeKeywords)
+    ? doc.upgradeKeywords.filter((word): word is string => typeof word === 'string' && word.trim().length > 0)
+    : DEFAULT_MODEL_ROUTING.upgradeKeywords;
+  return {
+    strongDailyLimit: Number.isFinite(limit) && limit >= 0 ? Math.floor(limit) : DEFAULT_MODEL_ROUTING.strongDailyLimit,
+    strongCostCapCny: Number.isFinite(cap) && cap >= 0 ? cap : DEFAULT_MODEL_ROUTING.strongCostCapCny,
+    escalationWindowMs:
+      Number.isFinite(windowMs) && windowMs >= 0 ? Math.floor(windowMs) : DEFAULT_MODEL_ROUTING.escalationWindowMs,
+    upgradeKeywords: keywords,
+    strongPeakDiscount:
+      typeof doc.strongPeakDiscount === 'boolean' ? doc.strongPeakDiscount : DEFAULT_MODEL_ROUTING.strongPeakDiscount,
+  };
 }

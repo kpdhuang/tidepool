@@ -23,5 +23,7 @@ export interface ModelResult {
  */
 export interface ModelPort {
   readonly name: string;
+  /** 人类可读的模型名（记账/排查用）；不传就用 name */
+  readonly label?: string;
   complete(request: ModelRequest): Promise<ModelResult>;
 }

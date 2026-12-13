@@ -39,6 +39,8 @@ export const MARKUP = `<header>
     <div class="card a-services"><h2>服务</h2><div id="services"></div></div>
     <div class="card a-risk"><h2>风控状态</h2><div id="risk"></div></div>
     <div class="card a-health"><h2>健康巡检</h2><div id="health"></div></div>
+    <div class="card wide"><h2>运行健康</h2><div id="operationalHealth" class="list">载入中…</div></div>
+    <div class="card wide"><h2>模型与花费</h2><div id="modelMix" class="list">载入中…</div></div>
   </section>
   <section class="grid opsrow">
     <div class="card span2"><h2>定时任务</h2><div class="list"><table><thead><tr><th>单元</th><th>下次</th></tr></thead><tbody id="timers"></tbody></table></div></div>
@@ -54,8 +56,8 @@ export const MARKUP = `<header>
           <button class="icon-btn" id="uploadBtn" type="button" aria-label="换图" title="换图">🖼</button>
           <button class="icon-btn" id="deviceBtn" type="button" aria-label="设备" title="设备接口">📟</button>
           <button class="icon-btn" id="dshBtn" type="button" aria-label="DSH" title="打开 DSH">D</button>
-          <button class="icon-btn" id="termBtn" type="button" aria-label="终端" title="终端">▸_</button>
-          <a class="icon-btn" href="/body" target="_blank" rel="noopener" aria-label="身体" title="身体控制（实验）">🦿</a>
+          <button class="icon-btn" id="termBtn" type="button" aria-label="终端" title="终端（完整）">▸_</button>
+          <a class="icon-btn" id="bodyLink" href="/body" target="_blank" rel="noopener" aria-label="身体" title="身体控制（实验）">🦿</a>
           <button class="icon-btn" id="settingsBtn" type="button" aria-label="设置" title="设置">⚙</button>
         </div>
       </div>
@@ -126,6 +128,18 @@ export const MARKUP = `<header>
         <label>管理员 QQ<input id="setAdmins" autocomplete="off" placeholder="逗号分隔，可空"></label>
         <label>群白名单<input id="setGroups" autocomplete="off" placeholder="逗号分隔群号"></label>
       </section>
+      <section><h3>沉默时段</h3>
+        <div class="set-row"><button class="send-btn" id="quietChatBtn" type="button">沉默</button><span class="hint" id="quietChatHint"></span></div>
+        <div class="hint">每天 23:30–07:30 默认不在线：群聊一律不接。打开后这段时间群聊照常处理（被 @ 必回），私聊仍然沉默。</div>
+      </section>
+      <section><h3>模型</h3>
+        <div class="set-row"><button class="send-btn" id="modelBtn" type="button">主模型</button><span class="hint" id="modelHint"></span></div>
+        <div class="hint">一键切换主模型 / 备用模型；切换后下一条消息生效，不用重启。</div>
+      </section>
+      <section><h3>记忆模式</h3>
+        <div class="set-row"><button class="send-btn" id="memModeBtn" type="button">聊天模式</button><span class="hint" id="memModeHint"></span></div>
+        <div class="hint">聊天模式：私聊和群聊双向互通（近期上下文 + 记忆，群· / 私· 前缀标注来源）；安全模式：两边完全隔离。</div>
+      </section>
       <section><h3>QQ 桥</h3>
         <label>WebSocket<input id="setWs" autocomplete="off" placeholder="ws://127.0.0.1:3001"></label>
         <label>Token<input id="setToken" autocomplete="off" placeholder="留空则不修改"></label>
@@ -161,16 +175,6 @@ export const MARKUP = `<header>
         <span class="hint" id="setVolVal"></span>
       </section>
       <div class="set-row"><button class="send-btn" id="setSave" type="button">保存</button><span class="hint" id="setMsg"></span></div>
-    </div>
-  </div>
-</div>
-<div class="settings-modal" id="termModal" hidden>
-  <div class="settings-card">
-    <div class="settings-head"><b>终端</b><button class="icon-btn" id="termClose" type="button" aria-label="关闭">✕</button></div>
-    <div class="settings-body">
-      <label>命令（只在 127.0.0.1 可用，25 秒超时）<input id="termCmd" autocomplete="off" placeholder="systemctl status tidepool --no-pager"></label>
-      <div class="set-row"><button class="send-btn" id="termRun" type="button">运行</button><span class="hint" id="termHint"></span></div>
-      <pre class="term-out" id="termOut"></pre>
     </div>
   </div>
 </div>

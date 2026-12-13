@@ -1,4 +1,16 @@
 import type { ModelPort, ModelRequest, ModelResult } from '../ports/model.js';
+import { traceModelUsage } from '../telemetry/trace.js';
+
+/** 采样参数：中转站的模型要求可能不同（有的只接受 temperature=1，有的不认 frequency_penalty）。 */
+export interface ModelSamplingParams {
+  temperature?: number;
+  frequencyPenalty?: number;
+  presencePenalty?: number;
+  /** 推理强度（GPT-6 系/中转站支持）：low / medium / high / xhigh */
+  reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh';
+  /** DeepSeek 思考模式开关（不传用服务端默认，flash 默认开） */
+  thinking?: 'enabled' | 'disabled';
+}
 
 export interface OpenAIModelOptions {
   /** 例如 https://api.deepseek.com */
@@ -7,7 +19,10 @@ export interface OpenAIModelOptions {
   apiKey: string;
   /** 每百万 token 的人民币价格，用于记账；不传则记 0 */
   pricePerMillion?: { input: number; output: number; cacheHitInput?: number };
+  params?: ModelSamplingParams;
   timeoutMs?: number;
+  /** 人类可读的模型名（默认用 model 字段） */
+  label?: string;
   /** 注入 fetch，测试用 */
   fetchImpl?: typeof fetch;
 }
@@ -28,9 +43,11 @@ interface ChatCompletionResponse {
  */
 export class OpenAIModel implements ModelPort {
   readonly name: string;
+  readonly label: string;
 
   constructor(private readonly options: OpenAIModelOptions) {
     this.name = `openai:${options.model}`;
+    this.label = options.label ?? options.model;
   }
 
   async complete(request: ModelRequest): Promise<ModelResult> {
@@ -47,9 +64,15 @@ export class OpenAIModel implements ModelPort {
           model: this.options.model,
           messages: request.messages,
           max_tokens: request.budgetTokens,
-          temperature: 0.85,
-          frequency_penalty: 0.3,
-          presence_penalty: 0.2,
+          temperature: this.options.params?.temperature ?? 0.85,
+          frequency_penalty: this.options.params?.frequencyPenalty ?? 0.3,
+          presence_penalty: this.options.params?.presencePenalty ?? 0.2,
+          ...(this.options.params?.reasoningEffort !== undefined
+            ? { reasoning_effort: this.options.params.reasoningEffort }
+            : {}),
+          ...(this.options.params?.thinking !== undefined
+            ? { thinking: { type: this.options.params.thinking } }
+            : {}),
           stream: false,
         }),
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 60_000),
@@ -64,8 +87,10 @@ export class OpenAIModel implements ModelPort {
     // 网络瞬断/网关 5xx 重试一次；4xx 不重试（重试也没用，还多花钱）
     let data: ChatCompletionResponse | undefined;
     let lastError: unknown;
+    let attempts = 0;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
+        attempts += 1;
         data = await call();
         break;
       } catch (error) {
@@ -94,14 +119,13 @@ export class OpenAIModel implements ModelPort {
         1_000_000
       : 0;
 
-    return {
-      text,
-      usage: {
-        promptTokens,
-        completionTokens,
-        costCny,
-        ...(cachedPromptTokens > 0 ? { cachedPromptTokens } : {}),
-      },
+    const usage = {
+      promptTokens,
+      completionTokens,
+      costCny,
+      ...(cachedPromptTokens > 0 ? { cachedPromptTokens } : {}),
     };
+    traceModelUsage(usage, attempts);
+    return { text, usage };
   }
 }

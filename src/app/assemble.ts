@@ -19,6 +19,7 @@ import type { IntentStore } from './intents.js';
 import type { RelationStore } from './relations.js';
 import type { SilenceOutcomeTracker } from './silence-outcome.js';
 import type { WebSearchPort } from '../ports/web-search.js';
+import type { ImageSearchPort } from '../ports/image-search.js';
 import type { DataPaths } from './paths.js';
 import type { AutonomyRunner } from '../autonomy/runtime.js';
 import type { VisionPort } from '../ports/vision.js';
@@ -42,6 +43,7 @@ export interface AssembleOptions {
   relations: RelationStore;
   silenceOutcomes: SilenceOutcomeTracker;
   webSearch: WebSearchPort;
+  imageSearch?: ImageSearchPort;
   paths: DataPaths;
   glossary: Glossary;
 }
@@ -87,6 +89,8 @@ export function assembleAgent(options: AssembleOptions): Agent {
     clock: runtime.clock,
     identity: { ownerIds: config.ownerIds, adminIds: config.adminIds },
     policy: runtime.policy,
+    ...(runtime.router !== undefined ? { router: runtime.router } : {}),
+    ...(config.routing !== undefined ? { routing: config.routing } : {}),
     context: runtime.context,
     ops,
     body,
@@ -98,6 +102,7 @@ export function assembleAgent(options: AssembleOptions): Agent {
     relations: options.relations,
     silenceOutcomes: options.silenceOutcomes,
     webSearch: options.webSearch,
+    ...(options.imageSearch !== undefined ? { imageSearch: options.imageSearch } : {}),
     wakeQuietMinutes: config.schedule.wakeQuietMinutes,
     paths: options.paths,
     events: runtime.events,

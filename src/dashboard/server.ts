@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { collectSummary, type DashboardDeps, type DashboardSummary } from './collect.js';
+import { collectOperationalHealth } from './operational-health.js';
+import { collectModelMix, type ModelMixSummary } from './model-mix.js';
 import { PAGE_HTML } from './page.js';
 import { assetUrl, loadAsset, readOwnedImage, saveOwnedImage } from './asset-store.js';
 import { assetPath, sniffImage } from './assets.js';
@@ -11,7 +13,7 @@ import { loadDecisions } from './decisions.js';
 import { collectRisk } from './risk.js';
 import { runCommand } from './terminal.js';
 import { defaultExec } from './collect.js';
-import { isLocalHost, isLocalOrigin } from './security.js';
+import { isLocalHost, isLocalOrigin, isLoopbackHost } from './security.js';
 import { withFileLock } from '../core/file-lock.js';
 import { handleSettings } from './settings.js';
 import { handleDeviceApi } from './device-api.js';
@@ -19,6 +21,7 @@ import { handleDshApi } from './dsh-api.js';
 import { handleChatApi } from './chat-api.js';
 import { handleBodyApi } from './body-api.js';
 import { BODY_PAGE_HTML } from './page/body-page.js';
+import { dshPage } from './page/dsh-page.js';
 
 const summaryCache = new Map<string, { at: number; value: Promise<DashboardSummary> }>();
 /** kiosk 每 5 秒拉一次，浏览器也可能同时开着；5 秒内复用同一份结果。 */
@@ -29,6 +32,16 @@ const SUMMARY_TTL_MS = 5_000;
  * `?fresh=1` 才同步等一次新数据（排查问题用）。
  */
 const decisionsCache = new Map<string, { at: number; value: Promise<unknown> }>();
+
+// 远程终端固定走 Tailscale HTTPS 入口（tailscale serve --https=8444）。
+// 用请求里的 MagicDNS 名拼端口，避免写死；IP 访问时退回环境变量/默认。
+function remoteTermUrl(hostHeader?: string): string {
+  const configured = process.env.TIDEPOOL_TERM_REMOTE_URL?.trim();
+  if (configured !== undefined && configured.length > 0) return configured;
+  const host = (hostHeader ?? '').split(':')[0] ?? '';
+  if (host.endsWith('.ts.net')) return `https://${host}:8444/`;
+  return 'https://your-device.example-tailnet.ts.net:8444/';
+}
 
 /** 时间轴数据只读事件文件，3 秒内复用。 */
 function decisionsFor(root: string, limit: number): Promise<unknown> {
@@ -68,6 +81,8 @@ function summaryFor(deps: DashboardDeps, fresh = false): Promise<DashboardSummar
 /** 只读仪表盘 + 伙伴小屋的几个写接口（聊天发送），全部仅本机。 */
 export function createDashboardServer(deps: DashboardDeps = {}): Server {
   const root = deps.root ?? process.cwd();
+  let healthCache: { expires: number; value: ReturnType<typeof collectOperationalHealth> } | undefined;
+  let modelMixCache: { expires: number; value: Promise<ModelMixSummary> } | undefined;
 
   return createServer((request, response) => {
     // 防 DNS rebinding / 跨站：只认本机 Host 与本机 Origin
@@ -88,6 +103,27 @@ export function createDashboardServer(deps: DashboardDeps = {}): Server {
 
     if (request.method === 'GET' && url.pathname === '/body') {
       send(response, 200, 'text/html; charset=utf-8', BODY_PAGE_HTML);
+      return;
+    }
+
+    if (request.method === 'GET' && url.pathname === '/dsh') {
+      send(response, 200, 'text/html; charset=utf-8', dshPage({
+        kiosk: url.searchParams.get('kiosk') === '1',
+      }));
+      return;
+    }
+
+    if (request.method === 'GET' && url.pathname === '/term') {
+      // 统一整页跳转：WebKitGTK 的 iframe 不绘制（DSH/ttyd 都白屏），
+      // 本机直接连 127.0.0.1:7681，远程走独立的 Tailscale HTTPS 入口。
+      const port = process.env.TIDEPOOL_TERM_PORT ?? '7681';
+      response.writeHead(302, {
+        location: isLoopbackHost(request.headers.host)
+          ? `http://127.0.0.1:${port}/`
+          : remoteTermUrl(request.headers.host),
+        'cache-control': 'no-store',
+      });
+      response.end();
       return;
     }
 
@@ -172,6 +208,28 @@ export function createDashboardServer(deps: DashboardDeps = {}): Server {
       return;
     }
 
+    if (request.method === 'GET' && url.pathname === '/api/operational-health') {
+      const now = Date.now();
+      if (!healthCache || healthCache.expires <= now) {
+        healthCache = { expires: now + 10_000, value: collectOperationalHealth(deps) };
+      }
+      healthCache.value.then(
+        (health) => json(response, 200, health),
+        () => json(response, 503, { error: 'operational health unavailable' }),
+      );
+      return;
+    }
+    if (request.method === 'GET' && url.pathname === '/api/model-mix') {
+      const now = Date.now();
+      if (!modelMixCache || modelMixCache.expires <= now) {
+        modelMixCache = { expires: now + 5_000, value: collectModelMix(deps.root ?? process.cwd()) };
+      }
+      modelMixCache.value.then(
+        (mix) => json(response, 200, mix),
+        () => json(response, 503, { error: 'model mix unavailable' }),
+      );
+      return;
+    }
     if (request.method === 'GET' && url.pathname === '/api/summary') {
       summaryFor(deps, url.searchParams.get('fresh') === '1')
         .then((summary) => json(response, 200, summary))

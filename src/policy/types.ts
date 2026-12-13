@@ -1,3 +1,5 @@
+import type { Capability } from '../core/types.js';
+
 export type ModelTier = 'local' | 'fast' | 'strong';
 export type ActivityLevel = 'peak' | 'offpeak' | 'quiet';
 export type OccasionKind = 'normal' | 'argument' | 'banter' | 'cold' | 'late';
@@ -89,8 +91,9 @@ export const DEFAULT_POLICY_CONFIG: PolicyEngineConfig = {
   allowedGroups: undefined,
   dailyCostCny: 1,
   minIntervalMs: 15_000,
-  followUpMs: 60_000,
-  followUpProbability: 0.45,
+  // 被叫一次之后，这个话题跟着聊 5 分钟（原来 60 秒，基本刚开口就过期）
+  followUpMs: 5 * 60_000,
+  followUpProbability: 0.6,
   budgets: { local: 200, fast: 400, strong: 1200 },
   priceCalendar: [
     { label: 'peak', from: '09:00', to: '12:00', multiplier: 1, weekdaysOnly: true },
@@ -105,3 +108,37 @@ export const DEFAULT_POLICY_CONFIG: PolicyEngineConfig = {
     offpeak: { casualProbability: 0.12, maxPerHour: 18, tier: 'fast' },
   },
 };
+
+/** 模型路由：默认便宜档，只有明确信号才升级到贵档，且升级有每日上限。 */
+export interface ModelRoutingConfig {
+  /** 每天最多几次强档（0 = 停用强档） */
+  strongDailyLimit: number;
+  /** 强档每天最多花多少人民币（0 = 不按钱限制） */
+  strongCostCapCny: number;
+  /** 上一轮便宜档回复后多久内追问才算「升级」 */
+  escalationWindowMs: number;
+  /** 明确要求换强档的说法 */
+  upgradeKeywords: readonly string[];
+  /** 强档是否也吃峰谷折扣（中转站 GPT 不吃，DeepSeek 吃） */
+  strongPeakDiscount: boolean;
+}
+
+export const DEFAULT_MODEL_ROUTING: ModelRoutingConfig = {
+  strongDailyLimit: 3,
+  strongCostCapCny: 0.5,
+  escalationWindowMs: 5 * 60_000,
+  upgradeKeywords: ['用gpt', '换gpt', '深度想', '仔细想', '认真推理'],
+  strongPeakDiscount: false,
+};
+
+/** 策略层只依赖这个窄接口；具体路由和配额在 app 层实现。 */
+export interface TierRouter {
+  route(input: {
+    text: string;
+    chatId: string;
+    chatType: 'private' | 'group';
+    capability: Capability;
+    tier?: ModelTier;
+    now: Date;
+  }): { tier: ModelTier; reason: string; kind: 'plain' | 'upgraded' | 'quota-blocked' };
+}

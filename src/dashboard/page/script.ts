@@ -487,34 +487,9 @@ export const SCRIPT = `(function () {
     box.innerHTML = html;
   }
 
+  // 完整终端：独立页面里嵌 ttyd（真 PTY），本页只负责跳过去。
   function termOpen() {
-    var modal = $('termModal');
-    if (!modal) return;
-    modal.hidden = false;
-    var input = $('termCmd');
-    if (input) input.focus();
-  }
-  function termRun() {
-    var input = $('termCmd');
-    var out = $('termOut');
-    if (!input || !out) return;
-    var cmd = input.value.trim();
-    if (cmd.length === 0) return;
-    setHint('termHint', '运行中…');
-    out.textContent = '$ ' + cmd + '\\n';
-    fetch('/api/exec', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-requested-with': 'tidepool-terminal' },
-      body: JSON.stringify({ cmd: cmd })
-    }).then(function (r) { return r.json(); }).then(function (res) {
-      var text = (res.stdout || '') + (res.stderr || '');
-      out.textContent += (text.length > 0 ? text : '(无输出)') + '\\n';
-      setHint('termHint', res.ok ? ('完成 ' + res.ms + 'ms') : ('失败 ' + res.ms + 'ms'));
-      out.scrollTop = out.scrollHeight;
-    }).catch(function (err) {
-      out.textContent += '请求失败: ' + err.message + '\\n';
-      setHint('termHint', '请求失败');
-    });
+    window.location.href = '/term';
   }
   var deviceTokenCache = '';
   function renderDevice(res) {
@@ -559,52 +534,88 @@ export const SCRIPT = `(function () {
   if ($('deviceClose')) $('deviceClose').addEventListener('click', function () { $('deviceModal').hidden = true; });
   if ($('deviceSend')) $('deviceSend').addEventListener('click', deviceSend);
 
-  // DSH 入口：固定指向唯一的 dsh web。重复点 D 只聚焦已有的标签页，
-  // 不再开第二个实例——两个 dsh web 会抢同一个 session.lock。
+  // DSH 入口：统一走 /dsh 包装页（顶部带「返回仪表盘」）。
+  // kiosk 里没有标签栏，直接同窗跳 DSH 会退不回来；包装页也顺便把
+  // 手机端的 tailnet 地址选择收在一处。
   function dshOpen() {
-    // 先同步拿/开一个命名标签页，避免异步 fetch 之后被弹窗拦截
-    var win = window.open('', 'tidepool-dsh');
-    var blank = true;
-    try {
-      blank = win === null || win.closed || win.location.href === 'about:blank';
-    } catch (e) {
-      blank = false; // 跨源读不到地址，说明里面已经是 DSH
-    }
-    if (!blank) {
-      try { win.focus(); } catch (e) { /* 忽略 */ }
-      return;
-    }
-    showSpeech('正在打开 DSH…', true, 8000);
-    fetch('/api/dsh/url', { cache: 'no-store' })
-      .then(function (r) { return r.json(); })
-      .then(function (res) {
-        if (!res || !res.ok) {
-          if (win) win.close();
-          showSpeech('没找到 DSH 地址');
-          return;
-        }
-        var local = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
-        var url = local ? res.url : (res.remoteUrl || res.url);
-        if (!url) {
-          if (win) win.close();
-          showSpeech('DSH 地址为空');
-          return;
-        }
-        if (win && !win.closed) win.location.href = url;
-        else location.href = url;
-      })
-      .catch(function () {
-        if (win) win.close();
-        showSpeech('DSH 地址读取失败');
-      });
+    window.location.href = KIOSK ? '/dsh?kiosk=1' : '/dsh';
   }
   if ($('dshBtn')) $('dshBtn').addEventListener('click', dshOpen);
   if ($('termBtn')) $('termBtn').addEventListener('click', termOpen);
-  if ($('termClose')) $('termClose').addEventListener('click', function () { $('termModal').hidden = true; });
-  if ($('termRun')) $('termRun').addEventListener('click', termRun);
-  if ($('termCmd')) $('termCmd').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); termRun(); } });
+  // kiosk 里没有浏览器工具栏：新窗口会把仪表盘挡在后面出不来，改成同窗跳转，
+  // 由 kiosk 的「⌂」浮层或页面里的返回链接回到仪表盘。
+  if ($('bodyLink')) $('bodyLink').addEventListener('click', function (e) {
+    if (!KIOSK) return;
+    e.preventDefault();
+    window.location.href = '/body';
+  });
+
+  function renderOperationalHealth(data) {
+    var rows = [
+      ['QQ 桥握手', data.qq.bridge.status, data.qq.bridge.at],
+      ['QQ 最近接收', data.qq.receive.status, data.qq.receive.at],
+      ['模型最近请求', data.model.status, data.model.at],
+      ['QQ 最近发送', data.send.status, data.send.at],
+      ['本地终端进程', data.terminal.local.process],
+      ['本地终端 HTTP', data.terminal.local.page],
+      ['本地终端客户端', data.terminal.local.client],
+      ['远程终端网关进程', data.terminal.remote.process],
+      ['远程终端最近连接', data.terminal.remote.client.status, data.terminal.remote.client.at]
+    ];
+    data.jobs.forEach(function (job) {
+      rows.push([job.name + ' · 调度', job.schedule], [job.name + ' · 上次运行', job.lastRun]);
+    });
+    var labels = { ok: '正常', error: '失败', paused: '暂停', unknown: '未知' };
+    var table = document.createElement('table');
+    rows.forEach(function (row) {
+      var tr = table.insertRow();
+      tr.insertCell().textContent = row[0];
+      tr.insertCell().textContent = labels[row[1]] || labels.unknown;
+      tr.insertCell().textContent = row[2] ? new Date(row[2]).toLocaleString() : '';
+    });
+    $('operationalHealth').replaceChildren(table);
+  }
+
+  function renderModelMix(data) {
+    var table = document.createElement('table');
+    var head = table.createTHead().insertRow();
+    ['模型', '档位', '次数', '花费'].forEach(function (title) {
+      head.insertCell().textContent = title;
+    });
+    data.rows.forEach(function (row) {
+      var tr = table.insertRow();
+      tr.insertCell().textContent = row.model;
+      tr.insertCell().textContent = row.tier;
+      tr.insertCell().textContent = String(row.turns);
+      tr.insertCell().textContent = '¥' + row.costCny.toFixed(4);
+    });
+    var foot = table.createTFoot().insertRow();
+    foot.insertCell().textContent = '合计';
+    foot.insertCell().textContent = '';
+    foot.insertCell().textContent = String(data.total.turns);
+    foot.insertCell().textContent = '¥' + data.total.costCny.toFixed(4);
+    var wrap = document.createElement('div');
+    wrap.appendChild(table);
+    if (data.quota) {
+      var quota = document.createElement('p');
+      quota.className = 'muted';
+      quota.textContent =
+        '强档配额 ' + data.quota.strongCalls + '/' + data.quota.strongLimit +
+        ' 次 · ¥' + data.quota.strongCostCny.toFixed(4) + '/¥' + data.quota.strongCostCapCny.toFixed(2);
+      wrap.appendChild(quota);
+    }
+    $('modelMix').replaceChildren(wrap);
+  }
 
   function load() {
+    fetch('/api/model-mix', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(renderModelMix)
+      .catch(function () { $('modelMix').textContent = '未知 · 暂无法读取'; });
+    fetch('/api/operational-health', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(renderOperationalHealth)
+      .catch(function () { $('operationalHealth').textContent = '未知 · 暂无法读取'; });
     fetch('/api/summary', { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
       .then(function (data) { render(data); })
@@ -760,6 +771,71 @@ export const SCRIPT = `(function () {
         '<button class="send-btn" data-bt="' + esc(dev.mac) + '" type="button">连接</button></div>';
     }).join('') || '<span class="hint">没有发现设备</span>';
   }
+  var QUIET_CHAT_ALLOWED = false;
+  function renderQuietChat() {
+    if ($('quietChatBtn')) {
+      $('quietChatBtn').textContent = QUIET_CHAT_ALLOWED ? '允许群聊' : '沉默';
+    }
+    setHint('quietChatHint', QUIET_CHAT_ALLOWED ? '沉默时段群聊已开，点一下关掉' : '沉默时段不接群聊，点一下打开');
+  }
+  if ($('quietChatBtn')) $('quietChatBtn').addEventListener('click', function () {
+    var next = !QUIET_CHAT_ALLOWED;
+    $('quietChatBtn').disabled = true;
+    postJson('/api/settings', { quietChat: next }).then(function (res) {
+      $('quietChatBtn').disabled = false;
+      if (!res || !res.ok) { setHint('quietChatHint', '切换失败'); return; }
+      QUIET_CHAT_ALLOWED = res.quietChat === true;
+      renderQuietChat();
+    }).catch(function () {
+      $('quietChatBtn').disabled = false;
+      setHint('quietChatHint', '切换失败');
+    });
+  });
+
+  var MODEL_PROVIDER = 'primary';
+  var MODEL_LABELS = { primary: '主模型', alt: '备用模型' };
+  function renderModel() {
+    var alt = MODEL_PROVIDER === 'alt';
+    if ($('modelBtn')) $('modelBtn').textContent = alt ? (MODEL_LABELS.alt || '备用模型') : (MODEL_LABELS.primary || '主模型');
+    setHint('modelHint', alt ? '正在用备用模型，点一下切回主模型' : '正在用主模型，点一下切到备用模型');
+  }
+  if ($('modelBtn')) $('modelBtn').addEventListener('click', function () {
+    var next = MODEL_PROVIDER === 'alt' ? 'primary' : 'alt';
+    $('modelBtn').disabled = true;
+    postJson('/api/settings', { modelProvider: next }).then(function (res) {
+      $('modelBtn').disabled = false;
+      if (!res || !res.ok) { setHint('modelHint', '切换失败'); return; }
+      MODEL_PROVIDER = res.modelProvider === 'alt' ? 'alt' : 'primary';
+      renderModel();
+    }).catch(function () {
+      $('modelBtn').disabled = false;
+      setHint('modelHint', '切换失败');
+    });
+  });
+
+  var CURRENT_MEMORY_MODE = 'chat';
+  function renderMemoryMode() {
+    var safe = CURRENT_MEMORY_MODE === 'safe';
+    if ($('memModeBtn')) {
+      $('memModeBtn').textContent = safe ? '安全模式' : '聊天模式';
+      $('memModeBtn').setAttribute('data-mode', CURRENT_MEMORY_MODE);
+    }
+    setHint('memModeHint', safe ? '两边完全隔离，点一下切回聊天模式' : '私聊和群里双向互通，点一下切到安全模式');
+  }
+  if ($('memModeBtn')) $('memModeBtn').addEventListener('click', function () {
+    var next = CURRENT_MEMORY_MODE === 'safe' ? 'chat' : 'safe';
+    $('memModeBtn').disabled = true;
+    postJson('/api/settings', { memoryMode: next }).then(function (res) {
+      $('memModeBtn').disabled = false;
+      if (!res || !res.ok) { setHint('memModeHint', '切换失败'); return; }
+      CURRENT_MEMORY_MODE = res.memoryMode === 'safe' ? 'safe' : 'chat';
+      renderMemoryMode();
+    }).catch(function () {
+      $('memModeBtn').disabled = false;
+      setHint('memModeHint', '切换失败');
+    });
+  });
+
   function loadSettings() {
     fetch('/api/settings').then(function (r) { return r.json(); }).then(function (data) {
       setValue('setPersonaName', data.personaName || '');
@@ -779,6 +855,13 @@ export const SCRIPT = `(function () {
         setHint('setVolVal', data.volume + '%');
       }
       setHint('setQqState', data.transport && data.transport.hasToken ? '已配置 token' : '没有 token');
+      CURRENT_MEMORY_MODE = data.memoryMode === 'safe' ? 'safe' : 'chat';
+      renderMemoryMode();
+      QUIET_CHAT_ALLOWED = data.quietChat === true;
+      renderQuietChat();
+      MODEL_LABELS = data.modelLabels || MODEL_LABELS;
+      MODEL_PROVIDER = data.modelProvider === 'alt' ? 'alt' : 'primary';
+      renderModel();
     }).catch(function () { setHint('setMsg', '设置读取失败'); });
     fetch('/api/wifi').then(function (r) { return r.json(); }).then(renderWifi).catch(function () {});
     fetch('/api/bluetooth').then(function (r) { return r.json(); }).then(function (data) { renderBt(data.devices); }).catch(function () {});

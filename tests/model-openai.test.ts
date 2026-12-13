@@ -108,3 +108,45 @@ test('4xx 不重试', async () => {
   await assert.rejects(() => model.complete({ messages: [{ role: 'user', content: 'hi' }], budgetTokens: 32, capability: 'L2' }));
   assert.equal(calls, 1);
 });
+
+test('采样参数可覆盖（给中转站的模型用）', async () => {
+  let body: Record<string, unknown> = {};
+  const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }], usage: {} }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+  const model = new OpenAIModel({
+    baseUrl: 'https://relay.example.com/v1',
+    model: 'gpt-cheap',
+    apiKey: 'k',
+    params: { temperature: 1, frequencyPenalty: 0, presencePenalty: 0 },
+    fetchImpl: fakeFetch,
+  });
+  await model.complete({ messages: [{ role: 'user', content: 'hi' }], budgetTokens: 16, capability: 'L2' });
+  assert.equal(body['temperature'], 1);
+  assert.equal(body['frequency_penalty'], 0);
+  assert.equal(body['presence_penalty'], 0);
+});
+
+test('reasoning_effort 透传给中转站', async () => {
+  let body: Record<string, unknown> = {};
+  const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }], usage: {} }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+  const model = new OpenAIModel({
+    baseUrl: 'https://relay.example.com/v1',
+    model: 'gpt-6.3-astra',
+    apiKey: 'k',
+    params: { reasoningEffort: 'low' },
+    fetchImpl: fakeFetch,
+  });
+  await model.complete({ messages: [{ role: 'user', content: 'hi' }], budgetTokens: 16, capability: 'L2' });
+  assert.equal(body['reasoning_effort'], 'low');
+});

@@ -2,6 +2,7 @@ import type { Capability, Message } from '../core/types.js';
 import type { ClockPort } from '../ports/clock.js';
 import type {
   ActivitySnapshot,
+  TierRouter,
   DecisionContext,
   ModelTier,
   PolicyEngineConfig,
@@ -70,6 +71,8 @@ export interface PolicyEngineDeps {
   clock?: ClockPort;
   /** 注入随机数，测试才能复现「谷底接话」 */
   random?: () => number;
+  /** 模型升级路由（不传就沿用策略层自己的档位） */
+  router?: TierRouter;
 }
 
 export interface DecideInput {
@@ -78,6 +81,8 @@ export interface DecideInput {
   spentTodayCny: number;
   /** 关系与场合信号（agent 提供；不传就按默认） */
   social?: SocialContext;
+  /** 主人打开了「沉默时段群聊」：静默时段的群聊按谷时规则处理 */
+  allowQuietGroup?: boolean;
 }
 
 /**
@@ -88,6 +93,7 @@ export class PolicyEngine {
   private config: PolicyEngineConfig;
   private readonly clock: ClockPort;
   private readonly random: () => number;
+  private readonly router: TierRouter | undefined;
   private readonly casualHistory = new Map<string, number[]>();
   private readonly engagedUntil = new Map<string, number>();
   private readonly engagedTurns = new Map<string, number>();
@@ -96,6 +102,12 @@ export class PolicyEngine {
     this.config = config;
     this.clock = deps.clock ?? { now: () => new Date() };
     this.random = deps.random ?? Math.random;
+    this.router = deps.router;
+  }
+
+  /** 她刚被叫过、话题还没散：这段时间里算「正在参与对话」。 */
+  inEngagedWindow(chatId: string, now: Date = this.clock.now()): boolean {
+    return (this.engagedUntil.get(chatId) ?? 0) > now.getTime();
   }
 
   /** 换 bot 账号后更新识别目标，不用重启。 */
@@ -143,25 +155,57 @@ export class PolicyEngine {
 
   decide(input: DecideInput): Decision {
     const now = this.clock.now();
-    const activity = this.activityAt(now);
+    const base = this.activityAt(now);
+    // 沉默时段放行群聊：把「静默」按谷时处理（价格不动，只放开接话规则）。
+    const activity =
+      base.level === 'quiet' && input.allowQuietGroup === true && input.message.chatType === 'group'
+        ? { ...base, level: 'offpeak' as const, profile: this.config.profiles.offpeak }
+        : base;
     const route = this.route(input, now, activity);
+    const routed = this.applyRouter(input, route, now);
     const context: DecisionContext = {
       activity: activity.level,
       label: activity.label,
       multiplier: activity.priceMultiplier,
     };
     return decide({
-      action: route.action === 'model' ? 'speak' : 'ignore',
-      reason: route.reason,
+      action: routed.action === 'model' ? 'speak' : 'ignore',
+      reason: routed.reason,
       source: 'policy',
       confidence: confidenceFor(route.reason),
       chatId: input.message.chatId,
       capability: input.capability,
       messageId: input.message.id,
-      ...(route.tier !== undefined ? { tier: route.tier } : {}),
-      budgetTokens: route.budgetTokens,
+      ...(routed.tier !== undefined ? { tier: routed.tier } : {}),
+      budgetTokens: routed.budgetTokens,
       context,
     });
+  }
+
+  /**
+   * 路由层只做一件事：把策略层给的档位换成更便宜/更贵的档。
+   * 群聊一律 fast；私聊里明确要求升级、或追问上一轮没答好，才可能上强档。
+   */
+  private applyRouter(input: DecideInput, route: RouteDecision, now: Date): RouteDecision {
+    if (this.router === undefined || route.action !== 'model') return route;
+    const decision = this.router.route({
+      text: input.message.text,
+      chatId: input.message.chatId,
+      chatType: input.message.chatType,
+      capability: input.capability,
+      ...(route.tier !== undefined ? { tier: route.tier } : {}),
+      now,
+    });
+    if (decision.kind === 'plain') {
+      return decision.tier === route.tier ? route : { ...route, tier: decision.tier };
+    }
+    const budgets = this.config.budgets;
+    return {
+      ...route,
+      tier: decision.tier,
+      reason: decision.reason,
+      budgetTokens: decision.tier === 'strong' ? budgets.strong : budgets.fast,
+    };
   }
 
   private route(input: DecideInput, now: Date, activity: ActivitySnapshot): RouteDecision {

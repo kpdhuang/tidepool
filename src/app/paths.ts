@@ -14,6 +14,14 @@ export interface DataPaths {
   silenceOutcomes: string;
   outcomes: string;
   threads: string;
+  /** 私聊/群聊记忆模式开关（safe | chat） */
+  memoryMode: string;
+  /** 沉默时段是否允许群聊 */
+  quietChat: string;
+  /** 主模型 / 备用模型一键切换（primary | alt） */
+  modelProvider: string;
+  /** 强档每日配额与追问状态 */
+  modelRouter: string;
 }
 
 export function dataPaths(dir = 'data'): DataPaths {
@@ -33,6 +41,10 @@ export function dataPaths(dir = 'data'): DataPaths {
     silenceOutcomes: `${base}/silence-outcomes.jsonl`,
     outcomes: `${base}/outcomes.jsonl`,
     threads: `${base}/threads.json`,
+    memoryMode: `${base}/memory-mode.json`,
+    quietChat: `${base}/quiet-chat.json`,
+    modelProvider: `${base}/model-provider.json`,
+    modelRouter: `${base}/model-router.json`,
   };
 }
 

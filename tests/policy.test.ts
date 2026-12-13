@@ -303,6 +303,7 @@ test('主人刚叫过她：窗口内下一句接着说，不被概率丢掉', ()
       aliases: ['她'],
       dailyCostCny: 1,
       minIntervalMs: 15_000,
+      followUpMs: 60_000,
     },
     { clock: { now: () => new Date(now.getTime()) }, random: () => 0.99 },
   );
@@ -444,4 +445,39 @@ test('换 bot 账号后 setBotId 能重新识别 @', async () => {
   engine.setBotId('1000000004');
   const after = engine.decide({ message, capability: 'L2', spentTodayCny: 0 });
   assert.equal(after.action, 'speak');
+});
+
+test('沉默时段放行群聊：开关打开后按谷时接话', () => {
+  const off = engine(QUIET, { random: 0 }).decide({
+    message: message({ chatType: 'group', text: '随便聊聊' }),
+    capability: 'L0',
+    spentTodayCny: 0,
+  });
+  assert.equal(off.reason, 'quiet-hours');
+
+  const on = engine(QUIET, { random: 0 }).decide({
+    message: message({ chatType: 'group', text: '随便聊聊' }),
+    capability: 'L0',
+    spentTodayCny: 0,
+    allowQuietGroup: true,
+  });
+  assert.equal(on.action, 'speak');
+  assert.equal(on.reason, 'offpeak-casual');
+});
+
+test('话题窗口：被叫后有效，过期失效', () => {
+  let now = new Date(PEAK);
+  const engine = new PolicyEngine(
+    { ...DEFAULT_POLICY_CONFIG, botId, aliases: ['她'], allowedGroups: ['1000000003'], followUpMs: 300_000 },
+    { clock: { now: () => new Date(now) }, random: () => 0 },
+  );
+  assert.equal(engine.inEngagedWindow('1000000003'), false);
+  engine.decide({
+    message: message({ chatType: 'group', chatId: '1000000003', text: '鱼鱼', mentions: [botId] }),
+    capability: 'L0',
+    spentTodayCny: 0,
+  });
+  assert.equal(engine.inEngagedWindow('1000000003'), true);
+  now = new Date(now.getTime() + 301_000);
+  assert.equal(engine.inEngagedWindow('1000000003'), false);
 });
