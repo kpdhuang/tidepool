@@ -199,7 +199,7 @@ body.kiosk .a-timeline h2{display:none}
 body.kiosk .a-timeline .timeline{overflow:hidden;padding:4px 0}
 body.kiosk .a-timeline .timeline-detail{display:none}
 body.kiosk .a-timeline .bubble{font-size:.38em;min-width:3.6em;padding:.18em .42em;line-height:1.25}
-body.kiosk .a-interest,body.kiosk .a-health,body.kiosk .a-risk,body.kiosk .opsrow,body.kiosk footer{display:none}
+body.kiosk .a-interest,body.kiosk .a-health,body.kiosk .a-risk,body.kiosk .a-ophealth,body.kiosk .a-mix,body.kiosk .opsrow,body.kiosk footer{display:none}
 
 /* 网页终端 */
 .term-out{max-height:48vh;min-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;background:#0a0e13;color:#c9d4e3;padding:10px;border-radius:8px;margin-top:8px}

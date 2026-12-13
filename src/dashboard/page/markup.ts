@@ -39,8 +39,8 @@ export const MARKUP = `<header>
     <div class="card a-services"><h2>服务</h2><div id="services"></div></div>
     <div class="card a-risk"><h2>风控状态</h2><div id="risk"></div></div>
     <div class="card a-health"><h2>健康巡检</h2><div id="health"></div></div>
-    <div class="card wide"><h2>运行健康</h2><div id="operationalHealth" class="list">载入中…</div></div>
-    <div class="card wide"><h2>需求与花费</h2><div id="needLevelBar" class="list">载入中…</div><div id="modelMix" class="list"></div></div>
+    <div class="card wide a-ophealth"><h2>运行健康</h2><div id="operationalHealth" class="list">载入中…</div></div>
+    <div class="card wide a-mix"><h2>需求与花费</h2><div id="needLevelBar" class="list">载入中…</div><div id="modelMix" class="list"></div></div>
   </section>
   <section class="grid opsrow">
     <div class="card span2"><h2>定时任务</h2><div class="list"><table><thead><tr><th>单元</th><th>下次</th></tr></thead><tbody id="timers"></tbody></table></div></div>
