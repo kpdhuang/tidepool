@@ -10,6 +10,10 @@ import { wsEndpoint } from '../adapters/onebot/endpoint.js';
 import { homedir } from 'node:os';
 import { defaultQqBackend } from './qq-backend.js';
 import { readQqState, resolveQqState } from '../app/qq-state.js';
+import { readMemoryMode, writeMemoryMode } from '../app/memory-mode.js';
+import { readQuietChat, writeQuietChat } from '../app/quiet-chat.js';
+import { parseModelProvider, readModelProvider, writeModelProvider } from '../app/model-provider.js';
+import { parseNeedLevel, readNeedLevel, writeNeedLevel } from '../app/need-level.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -157,6 +161,19 @@ export function handleSettings(
         wifi: { primary: wifi.primary ?? '家里WiFi', secondary: wifi.secondary ?? '备用热点' },
         wifiCurrent: /SSID:\s*(.+)/.exec(link)?.[1]?.trim() ?? '',
         volume,
+        needLevel: await readNeedLevel(join(root, 'data', 'need-level.json')),
+        memoryMode: await readMemoryMode(join(root, 'data', 'memory-mode.json')),
+        quietChat: await readQuietChat(join(root, 'data', 'quiet-chat.json')),
+        modelProvider: await readModelProvider(join(root, 'data', 'model-provider.json')),
+        modelLabels: await (async () => {
+          const doc = (await readJson(configPath)) ?? {};
+          const modelDoc = (doc.model ?? {}) as Record<string, unknown>;
+          const altDoc = (modelDoc.alt ?? {}) as Record<string, unknown>;
+          return {
+            primary: typeof modelDoc.model === 'string' ? modelDoc.model : '主模型',
+            alt: typeof altDoc.name === 'string' ? altDoc.name : typeof altDoc.model === 'string' ? altDoc.model : '备用模型',
+          };
+        })(),
       });
     })();
     return true;
@@ -166,6 +183,33 @@ export function handleSettings(
     readBody(request, 16 * 1024)
       .then(async (raw) => {
         const body = JSON.parse(raw) as Record<string, unknown>;
+        // 记忆模式单独存文件：切换后 agent 下一条消息就生效，不用重启
+        const mode = body.memoryMode === 'safe' || body.memoryMode === 'chat' ? body.memoryMode : undefined;
+        if (mode !== undefined) {
+          await writeMemoryMode(join(root, 'data', 'memory-mode.json'), mode);
+          json(response, 200, { ok: true, memoryMode: mode });
+          return;
+        }
+        // 需求档位：只控制"要多认真"，模型由路由器挑
+        const needLevel = parseNeedLevel(body.needLevel);
+        if (needLevel !== undefined) {
+          await writeNeedLevel(join(root, 'data', 'need-level.json'), needLevel);
+          json(response, 200, { ok: true, needLevel });
+          return;
+        }
+        // 沉默时段群聊开关，同样是切换即生效
+        if (typeof body.quietChat === 'boolean') {
+          await writeQuietChat(join(root, 'data', 'quiet-chat.json'), body.quietChat);
+          json(response, 200, { ok: true, quietChat: body.quietChat });
+          return;
+        }
+        // 主模型 / 备用模型一键切换：agent 每条消息重新读这个文件，不用重启
+        const provider = parseModelProvider(body.modelProvider);
+        if (provider !== undefined) {
+          await writeModelProvider(join(root, 'data', 'model-provider.json'), provider);
+          json(response, 200, { ok: true, modelProvider: provider });
+          return;
+        }
         const config = (await readJson(configPath)) ?? {};
         const policy = (config.policy ?? {}) as Record<string, unknown>;
         const transport = (config.transport ?? {}) as Record<string, unknown>;

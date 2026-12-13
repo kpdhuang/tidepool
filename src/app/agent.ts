@@ -8,6 +8,7 @@ import { assertMessage } from '../core/validate.js';
 import { PolicyEngine } from '../policy/engine.js';
 import { DEFAULT_POLICY_CONFIG, type ModelRoutingConfig, type RouteDecision } from '../policy/types.js';
 import type { ModelRouter } from './model-router.js';
+import { parseNeedCommand, type NeedLevelStore } from './need-level.js';
 import type { ClockPort } from '../ports/clock.js';
 import type { ContextBuilderPort } from '../ports/context.js';
 import type { StoragePort } from '../ports/storage.js';
@@ -75,6 +76,8 @@ export interface AgentDeps {
   router?: ModelRouter;
   /** 路由配置（强档是否吃峰谷折扣） */
   routing?: ModelRoutingConfig;
+  /** 需求档位：面板与聊天命令共用同一个文件 */
+  needLevel?: NeedLevelStore;
   /** 不传则用通用人格 + 默认排序 */
   context?: ContextBuilderPort;
   /** 主人私聊的运维指令通道 */
@@ -326,6 +329,22 @@ export class Agent {
 
     // 主人私聊的 ! 指令：直接走运维通道，不调用模型
     const commandText = message.text.trimStart().replace(/^！/, '!');
+
+    // 需求档位：只说"认真 / 标准 / 省钱"，具体模型由内部挑。仅主人私聊生效。
+    const needCommand =
+      role === 'owner' && message.chatType === 'private' ? parseNeedCommand(message.text) : undefined;
+    if (needCommand !== undefined && this.deps.needLevel !== undefined) {
+      await this.deps.needLevel.set(needCommand.level);
+      await this.say(message, `好，接下来按「${needCommand.label}」来；具体用哪个模型我来挑。`);
+      await this.recordEvent({
+        type: 'ops',
+        chatId: message.chatId,
+        capability,
+        reason: 'need-level',
+        needLevel: needCommand.level,
+      });
+      return;
+    }
 
     // 群指令只有主人能用；别人发 ! 直接忽略
     if (

@@ -22,6 +22,8 @@ export interface DataPaths {
   modelProvider: string;
   /** 强档每日配额与追问状态 */
   modelRouter: string;
+  /** 需求档位（省钱 / 标准 / 认真） */
+  needLevel: string;
 }
 
 export function dataPaths(dir = 'data'): DataPaths {
@@ -45,6 +47,7 @@ export function dataPaths(dir = 'data'): DataPaths {
     quietChat: `${base}/quiet-chat.json`,
     modelProvider: `${base}/model-provider.json`,
     modelRouter: `${base}/model-router.json`,
+    needLevel: `${base}/need-level.json`,
   };
 }
 

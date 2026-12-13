@@ -456,15 +456,17 @@ function parseRouting(raw: unknown): ModelRoutingConfig | undefined {
   const limit = Number(doc.strongDailyLimit);
   const cap = Number(doc.strongCostCapCny);
   const windowMs = Number(doc.escalationWindowMs);
-  const keywords = Array.isArray(doc.upgradeKeywords)
-    ? doc.upgradeKeywords.filter((word): word is string => typeof word === 'string' && word.trim().length > 0)
-    : DEFAULT_MODEL_ROUTING.upgradeKeywords;
+  const readWords = (value: unknown, fallback: readonly string[]): readonly string[] =>
+    Array.isArray(value)
+      ? value.filter((word): word is string => typeof word === 'string' && word.trim().length > 0)
+      : fallback;
   return {
     strongDailyLimit: Number.isFinite(limit) && limit >= 0 ? Math.floor(limit) : DEFAULT_MODEL_ROUTING.strongDailyLimit,
     strongCostCapCny: Number.isFinite(cap) && cap >= 0 ? cap : DEFAULT_MODEL_ROUTING.strongCostCapCny,
     escalationWindowMs:
       Number.isFinite(windowMs) && windowMs >= 0 ? Math.floor(windowMs) : DEFAULT_MODEL_ROUTING.escalationWindowMs,
-    upgradeKeywords: keywords,
+    qualityKeywords: readWords(doc.qualityKeywords, DEFAULT_MODEL_ROUTING.qualityKeywords),
+    speedKeywords: readWords(doc.speedKeywords, DEFAULT_MODEL_ROUTING.speedKeywords),
     strongPeakDiscount:
       typeof doc.strongPeakDiscount === 'boolean' ? doc.strongPeakDiscount : DEFAULT_MODEL_ROUTING.strongPeakDiscount,
   };

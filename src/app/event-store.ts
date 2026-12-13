@@ -22,6 +22,8 @@ export interface AgentEvent {
   confidence?: number;
   /** 推迟/沉默到什么时候失效 */
   expiresAt?: string;
+  /** 需求档位变更记录（cheap / standard / best） */
+  needLevel?: string;
   /** 实际调用的模型名（如 deepseek-flash / gpt-6.3-astra） */
   model?: string;
   /** 强档失败后降级到便宜档重试过 */

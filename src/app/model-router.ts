@@ -5,6 +5,7 @@ import type { ClockPort } from '../ports/clock.js';
 import type { ModelRoutingConfig, ModelTier } from '../policy/types.js';
 import { DEFAULT_MODEL_ROUTING } from '../policy/types.js';
 import { dayKey } from '../core/time.js';
+import type { NeedLevel } from './need-level.js';
 
 /** 否定/追问信号：说明上一轮便宜档没答好，值得升级一次。 */
 const ESCALATION_LANGUAGE =
@@ -52,7 +53,8 @@ export interface RouterSnapshot {
   strongLimit: number;
   strongCostCny: number;
   strongCostCapCny: number;
-  keywords: readonly string[];
+  qualityKeywords: readonly string[];
+  speedKeywords: readonly string[];
 }
 
 const EMPTY_STATE: ModelRouterState = {
@@ -69,6 +71,8 @@ export interface ModelRouterOptions {
   clock: ClockPort;
   config?: Partial<ModelRoutingConfig>;
   timeZone?: string;
+  /** 当前需求档位（面板/命令设置，默认 standard） */
+  level?: () => NeedLevel;
 }
 
 /**
@@ -80,6 +84,7 @@ export class ModelRouter {
   private readonly clock: ClockPort;
   private readonly config: ModelRoutingConfig;
   private readonly timeZone: string;
+  private readonly level: () => NeedLevel;
   private state: ModelRouterState = { ...EMPTY_STATE, lastFast: {} };
   private saveTimer: NodeJS.Timeout | undefined;
 
@@ -88,6 +93,7 @@ export class ModelRouter {
     this.clock = options.clock;
     this.config = { ...DEFAULT_MODEL_ROUTING, ...options.config };
     this.timeZone = options.timeZone ?? 'Asia/Shanghai';
+    this.level = options.level ?? (() => 'standard');
   }
 
   async load(): Promise<void> {
@@ -115,7 +121,8 @@ export class ModelRouter {
       strongLimit: this.config.strongDailyLimit,
       strongCostCny: Math.round(this.state.strongCostCny * 1e6) / 1e6,
       strongCostCapCny: this.config.strongCostCapCny,
-      keywords: this.config.upgradeKeywords,
+      qualityKeywords: this.config.qualityKeywords,
+      speedKeywords: this.config.speedKeywords,
     };
   }
 
@@ -133,11 +140,20 @@ export class ModelRouter {
     if (input.capability !== 'L2') {
       return { tier: 'fast', reason: 'routed-fast', kind: 'plain' };
     }
-    const keyword = this.matchKeyword(input.text);
-    if (keyword !== undefined) return this.grant('explicit-upgrade', 'upgraded');
+    // 用户只表达需求：这条消息要"认真"，还是"简单点"。
+    // 档位是偏好，关键词是单条覆盖；模型由内部映射，不对用户暴露。
+    if (this.matches(this.config.qualityKeywords, input.text)) {
+      return this.grant('need-quality', 'upgraded');
+    }
+    if (this.matches(this.config.speedKeywords, input.text)) {
+      return { tier: 'fast', reason: 'need-speed', kind: 'plain' };
+    }
+    const level = this.level();
+    if (level === 'cheap') return { tier: 'fast', reason: 'need-cheap', kind: 'plain' };
     if (this.isEscalation(input)) return this.grant('escalation', 'upgraded');
+    if (level === 'best') return this.grant('need-best', 'upgraded');
     // 主人普通提问也走便宜档：问号不等于难题。
-    return { tier: 'fast', reason: 'routed-fast', kind: 'plain' };
+    return { tier: 'fast', reason: 'need-standard', kind: 'plain' };
   }
 
   /** 回复投递后调用：记录本轮档位与花费，供下轮配额和追问判断。 */
@@ -176,10 +192,10 @@ export class ModelRouter {
     return true;
   }
 
-  private matchKeyword(text: string): string | undefined {
+  private matches(keywords: readonly string[], text: string): boolean {
     const normalized = text.trim().toLowerCase();
-    if (normalized.length === 0) return undefined;
-    return this.config.upgradeKeywords.find((word) => normalized.includes(word.toLowerCase()));
+    if (normalized.length === 0) return false;
+    return keywords.some((word) => normalized.includes(word.toLowerCase()));
   }
 
   private isEscalation(input: RoutingInput): boolean {

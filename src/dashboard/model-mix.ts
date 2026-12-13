@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dayKey } from '../core/time.js';
 import type { ModelRoutingConfig } from '../policy/types.js';
+import { readNeedLevel } from '../app/need-level.js';
 
 /** 今日模型分布：只读本地事件与路由状态，不碰网络，面板挂了也不影响聊天。 */
 export interface ModelMixRow {
@@ -18,6 +19,8 @@ export interface ModelMixSummary {
   day: string;
   rows: ModelMixRow[];
   total: { turns: number; costCny: number };
+  /** 当前需求档位（省钱/标准/认真） */
+  needLevel: string;
   quota?: { strongCalls: number; strongLimit: number; strongCostCny: number; strongCostCapCny: number };
 }
 
@@ -87,6 +90,7 @@ export async function collectModelMix(root: string): Promise<ModelMixSummary> {
     day: today,
     rows: list,
     total: { turns: total.turns, costCny: Math.round(total.costCny * 1e6) / 1e6 },
+    needLevel: await readNeedLevel(join(root, 'data', 'need-level.json')),
     ...(quota !== undefined ? { quota } : {}),
   };
 }

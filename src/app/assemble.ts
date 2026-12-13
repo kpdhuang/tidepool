@@ -90,6 +90,7 @@ export function assembleAgent(options: AssembleOptions): Agent {
     identity: { ownerIds: config.ownerIds, adminIds: config.adminIds },
     policy: runtime.policy,
     ...(runtime.router !== undefined ? { router: runtime.router } : {}),
+    needLevel: runtime.needLevel,
     ...(config.routing !== undefined ? { routing: config.routing } : {}),
     context: runtime.context,
     ops,

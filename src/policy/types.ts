@@ -109,7 +109,10 @@ export const DEFAULT_POLICY_CONFIG: PolicyEngineConfig = {
   },
 };
 
-/** 模型路由：默认便宜档，只有明确信号才升级到贵档，且升级有每日上限。 */
+/**
+ * 模型路由：用户只表达需求（要多认真 / 要快），选哪个模型是内部实现。
+ * 门槛只有一个：每天上强档的次数与花费有硬上限。
+ */
 export interface ModelRoutingConfig {
   /** 每天最多几次强档（0 = 停用强档） */
   strongDailyLimit: number;
@@ -117,8 +120,10 @@ export interface ModelRoutingConfig {
   strongCostCapCny: number;
   /** 上一轮便宜档回复后多久内追问才算「升级」 */
   escalationWindowMs: number;
-  /** 明确要求换强档的说法 */
-  upgradeKeywords: readonly string[];
+  /** 这条消息里明确要求「认真」的说法（只影响这一条） */
+  qualityKeywords: readonly string[];
+  /** 这条消息里明确要求「快/省」的说法（只影响这一条） */
+  speedKeywords: readonly string[];
   /** 强档是否也吃峰谷折扣（中转站 GPT 不吃，DeepSeek 吃） */
   strongPeakDiscount: boolean;
 }
@@ -127,7 +132,8 @@ export const DEFAULT_MODEL_ROUTING: ModelRoutingConfig = {
   strongDailyLimit: 3,
   strongCostCapCny: 0.5,
   escalationWindowMs: 5 * 60_000,
-  upgradeKeywords: ['用gpt', '换gpt', '深度想', '仔细想', '认真推理'],
+  qualityKeywords: ['认真', '仔细', '深入', '准确', '严谨', '重要', '好好想', '慢慢想'],
+  speedKeywords: ['简单说', '快点', '随便', '一句话'],
   strongPeakDiscount: false,
 };
 

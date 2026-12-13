@@ -7,6 +7,7 @@ import { JsonStorage } from '../adapters/storage-json.js';
 import type { ClockPort } from '../ports/clock.js';
 import { PolicyEngine } from '../policy/engine.js';
 import { ModelRouter } from './model-router.js';
+import { NeedLevelStore } from './need-level.js';
 import { loadPersonaFromDir } from '../persona/file-source.js';
 import { GENERIC_PERSONA, type Persona } from '../persona/types.js';
 import { DefaultContextBuilder } from './default-context.js';
@@ -35,6 +36,8 @@ export interface Runtime {
   policy: PolicyEngine;
   /** 模型升级路由（只在配了 strong + routing 时存在） */
   router?: ModelRouter;
+  /** 需求档位（省钱/标准/认真），面板与聊天命令共用 */
+  needLevel: NeedLevelStore;
   context: DefaultContextBuilder;
   recentStore: RecentStore;
   /** 下面这些运行态也由装配点建，CLI/主进程都用同一份 */
@@ -104,6 +107,9 @@ export async function bootstrap(config: TidepoolConfig): Promise<Runtime> {
   const storage = new JsonStorage(config.storagePath);
   const events = new EventStore(config.eventsPath);
   // 强档 + 路由配置都在才启用配额；否则保持原来的「策略层直接定档」行为。
+  const needLevel = new NeedLevelStore(paths.needLevel);
+  await needLevel.load();
+  needLevel.startPolling();
   const router =
     config.model.strong !== undefined && config.routing !== undefined
       ? new ModelRouter({
@@ -111,6 +117,7 @@ export async function bootstrap(config: TidepoolConfig): Promise<Runtime> {
           clock,
           config: config.routing,
           timeZone: config.policy.timezone,
+          level: () => needLevel.current(),
         })
       : undefined;
   if (router !== undefined) await router.load();
@@ -155,6 +162,7 @@ export async function bootstrap(config: TidepoolConfig): Promise<Runtime> {
     events,
     policy,
     ...(router !== undefined ? { router } : {}),
+    needLevel,
     context,
     recentStore,
     governor,

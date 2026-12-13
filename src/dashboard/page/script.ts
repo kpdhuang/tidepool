@@ -576,7 +576,47 @@ export const SCRIPT = `(function () {
     $('operationalHealth').replaceChildren(table);
   }
 
+  function renderNeedLevel(current) {
+    var levels = [['cheap', '省钱'], ['standard', '标准'], ['best', '认真']];
+    var wrap = document.createElement('div');
+    wrap.className = 'needlevel';
+    var label = document.createElement('span');
+    label.textContent = '回答档位：';
+    wrap.appendChild(label);
+    levels.forEach(function (pair) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mini-btn' + (current === pair[0] ? ' active' : '');
+      btn.setAttribute('aria-pressed', String(current === pair[0]));
+      btn.textContent = pair[1];
+      btn.onclick = function () {
+        fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ needLevel: pair[0] })
+        })
+          .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+          .then(function () { refreshModelMix(); })
+          .catch(function () {});
+      };
+      wrap.appendChild(btn);
+    });
+    var hint = document.createElement('span');
+    hint.className = 'muted';
+    hint.textContent = ' 具体用哪个模型由系统按需求与预算挑';
+    wrap.appendChild(hint);
+    $('needLevelBar').replaceChildren(wrap);
+  }
+
+  function refreshModelMix() {
+    fetch('/api/model-mix', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(renderModelMix)
+      .catch(function () { $('modelMix').textContent = '未知 · 暂无法读取'; });
+  }
+
   function renderModelMix(data) {
+    renderNeedLevel(data.needLevel);
     var table = document.createElement('table');
     var head = table.createTHead().insertRow();
     ['模型', '档位', '次数', '花费'].forEach(function (title) {
@@ -608,10 +648,7 @@ export const SCRIPT = `(function () {
   }
 
   function load() {
-    fetch('/api/model-mix', { cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
-      .then(renderModelMix)
-      .catch(function () { $('modelMix').textContent = '未知 · 暂无法读取'; });
+    refreshModelMix();
     fetch('/api/operational-health', { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
       .then(renderOperationalHealth)
