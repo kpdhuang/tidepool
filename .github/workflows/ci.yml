@@ -22,5 +22,7 @@ jobs:
         run: npm run typecheck
       - name: 构建与测试
         run: npm test
+      - name: 评测基线
+        run: node dist/src/cli/eval.js --baseline eval-baseline.json
       - name: 隐私检查
         run: bash scripts/privacy-check.sh

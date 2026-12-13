@@ -24,6 +24,9 @@
 
 **状态**：v0.6.0，alpha。**这一版加了需求档位路由、远程终端和更稳的 QQ 链路**；判断层的基础（Decision、评测、关系/场合、文档）在 v0.5.0。下一站才是稳定承诺 [v1.0.0](docs/ROADMAP-v1.md)。**实验性**：Telegram 通道、身体/仿真接口；主线仍是 QQ 群友。一个人验证过，只在自家硬件上跑过；接口和配置都还会变（见 [STATUS.md](STATUS.md)）。
 
+
+> 实验性扩展（多平台、身体、ESP32、蓝牙音箱）在 [docs/EXPERIMENTAL.md](docs/EXPERIMENTAL.md)，不参与主线验收。
+
 ## 为什么开源，定位是什么
 
 自建主机方向的现成项目太少，于是自己做一遍。它的定位不是产品，是一个**可检索的参考实现**：
@@ -44,18 +47,6 @@ Telegram ⇄ Bot API（可选）        ┴⇄ tidepool ── 策略层（该�
                                    ├─ 身体接口（BodyPort，模拟体已实现）
                                    └─ 仪表盘 + 全屏 kiosk
 ```
-
-## 通道（多平台）
-
-行为层只认 `TransportPort`，换平台 = 换适配器：
-
-| 通道 | 状态 |
-|---|---|
-| QQ（OneBot v11 / NapCat） | 默认，验证过 |
-| Telegram | 可选，默认关，**实验性 / 没在真实环境验证过** |
-| 其它（微信 / 飞书 / Discord） | 只有接口，没有适配器 |
-
-多条通道用 `MultiplexTransport` 挂在同一个 Agent 上：入站标来源，出站按 `channel` 回原平台。加新平台的三步见 [docs/CHANNELS.md](docs/CHANNELS.md)。
 
 ## 适合谁，不适合谁
 
@@ -155,32 +146,6 @@ npm run chat -- --reset                 # 清空本地记录
 
 试聊和主人私聊都支持联网搜索：说「搜一下 xxx / 帮我查一下 xxx / 搜索：xxx」会先抓 Bing 前 3 条结果再回答（6 秒超时，搜不到就照常聊）。
 
-## 身体接口（机器人方向，实验性）
-
-`BodyPort` 把「行为层」和「身体」分开：脑子只发意图，电机闭环和急停留在 MCU。
-
-- `src/ports/body.ts`：契约（`hello` 报能力、`ack` 可否决、事件流报遥测 / 感知 / 故障）
-- `src/adapters/body-mock.ts`：模拟体，会积分位姿、耗电、撞墙
-- `src/adapters/body-ws.ts`：地瓜派 / ROS 网关走这个
-- `npm run robot -- mock 3`：握手、遥测、动作、否决的联调工具
-- `src/app/body-governor.ts`：stop 永远放行、agent 需确认、遥控租约、限幅、次数上限
-- 仪表盘 `/body`：遥控 + 一句话 + 实时俯视图
-- `node dist/src/cli/body-sim.js --port 8765`：2D 仿真身体（零依赖 WS 网关）
-- `npm run body:test`：前进/转向/撞墙/低电/感知/WS 场景测试
-
-QQ 里主人可以直接：`!body status`、`!body 前进 30 厘米`、`!body 停`、`!body why`。
-
-只在模拟体/仿真器上跑过，**没接过真实机器人**。
-
-## 外接设备（ESP32）
-
-仪表盘提供 `/api/device/*`：读状态、读最近消息、以主人身份发一句话。token 在 `data/device-token`。协议见 `docs/DEVICE.md`，示例固件在 `examples/esp32/tidepool_device.ino`。
-
-```bash
-TOKEN=$(cat data/device-token)
-curl -H "x-device-token: $TOKEN" http://127.0.0.1:8090/api/device/status
-```
-
 ## 网页终端
 
 仪表盘右上角「▸_」按钮打开终端（只在 127.0.0.1 可用，需自定义请求头，15 秒超时 / 20KB 输出上限），适合没法直接上机器时排查问题：
@@ -189,18 +154,6 @@ curl -H "x-device-token: $TOKEN" http://127.0.0.1:8090/api/device/status
 systemctl status tidepool --no-pager
 journalctl -u tidepool -n 50 --no-pager
 ```
-
-## 蓝牙音箱
-
-```bash
-bluetoothctl scan on                 # 平板进配对模式
-bluetoothctl pair <MAC>              # 两边确认配对码
-bluetoothctl trust <MAC>
-bluetoothctl connect <MAC>
-pactl set-default-sink bluez_output.<MAC>.1
-```
-
-音频链路：ALSA `pulse` 设备 → PipeWire 默认 sink。把 `speaker.device` 设成 `pulse`，TTS 就会从蓝牙音箱出声（`speaker.enabled` 开关在设置页）。
 
 ## Night Maintenance & Cooldown（夜间冷却与自维护）
 
@@ -281,7 +234,7 @@ src/ports/         12 个端口接口（通道 / 模型 / 存储 / 识图 / 语�
 src/adapters/      OneBot、Telegram、模拟体、OpenAI、识图、语音…（真实实现）
 src/app/           编排与装配
 src/cli/           主程序之外的工具（回放、探针、周报、机器人联调…）
-tests/             单元测试 + 回放夹具（477 个用例）
+tests/             单元测试 + 回放夹具（575 个用例）
 docs/              设计、时间、通道、风控、恢复、打包
 docs/adr/          每个不可逆决策的记录
 ```

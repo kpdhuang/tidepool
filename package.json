@@ -25,6 +25,7 @@
     "chat": "node dist/src/cli/local-chat.js",
     "outcomes": "node dist/src/cli/outcomes.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "contract:check": "npm run build && node --test dist/tests/contracts.test.js",
     "check": "npm run typecheck && npm test",
     "robot": "npm run build && node dist/src/cli/robot.js",
     "body:sim": "node dist/src/cli/body-sim.js",
